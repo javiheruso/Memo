@@ -149,6 +149,23 @@ def _command_run(args: argparse.Namespace) -> int:
             )
             return 2
 
+    stt_base_url = args.stt_base_url.strip()
+    stt_model = args.stt_model.strip()
+    if stt_base_url:
+        if not _is_loopback(stt_base_url):
+            print(
+                "Refusing a non-loopback STT URL. The demo only talks to a "
+                "local server; no remote or paid provider is contacted.",
+                file=sys.stderr,
+            )
+            return 2
+        if not stt_model:
+            print(
+                "--stt-model is required with --stt-base-url.",
+                file=sys.stderr,
+            )
+            return 2
+
     # These values are set before importing the application settings. They
     # explicitly keep the demo local and SQLite-only. The responder stays
     # deterministic unless a loopback LLM endpoint was requested explicitly.
@@ -160,8 +177,25 @@ def _command_run(args: argparse.Namespace) -> int:
     os.environ["MEMO_ADMIN_PASSWORD"] = ""
     os.environ["MEMO_CHAT_SESSION_SECRET"] = ""
     os.environ["MEMO_INTERPRETER"] = ""
+    os.environ["MEMO_INTERPRETER_BASE_URL"] = ""
+    os.environ["MEMO_INTERPRETER_API_KEY"] = ""
+    os.environ["MEMO_INTERPRETER_MODEL"] = ""
     os.environ["MEMO_EMBEDDER_BASE_URL"] = ""
     os.environ["MEMO_EMBEDDER_API_KEY"] = ""
+    # The demo is speech-to-text only. Pin TTS off so a value inherited from
+    # the developer .env can never trigger a paid or external speech provider.
+    os.environ["MEMO_TTS"] = "disabled"
+    if stt_base_url:
+        os.environ["MEMO_STT"] = "openai_compatible"
+        os.environ["MEMO_STT_BASE_URL"] = stt_base_url
+        os.environ["MEMO_STT_MODEL"] = stt_model
+        os.environ["MEMO_STT_API_KEY"] = ""
+        os.environ["MEMO_STT_LANGUAGE"] = "es"
+    else:
+        os.environ["MEMO_STT"] = "disabled"
+        os.environ["MEMO_STT_BASE_URL"] = ""
+        os.environ["MEMO_STT_MODEL"] = ""
+        os.environ["MEMO_STT_API_KEY"] = ""
     if llm_base_url:
         os.environ["MEMO_RESPONDER"] = "openai_compatible"
         os.environ["MEMO_LLM_BASE_URL"] = llm_base_url
@@ -184,6 +218,15 @@ def _command_run(args: argparse.Namespace) -> int:
         "  responder: "
         + (f"openai_compatible ({llm_model} at {llm_base_url})" if llm_base_url else "deterministic")
     )
+    print(
+        "  stt:       "
+        + (
+            f"openai_compatible ({stt_model} at {stt_base_url}, es)"
+            if stt_base_url
+            else "disabled"
+        )
+    )
+    print("  tts:       disabled")
     print(f"  chat UI:  http://{args.host}:{args.port}/chat")
     print(f"  API:      http://{args.host}:{args.port}/api/v1/chat")
     print("  stop with Ctrl+C; reset with "
@@ -344,6 +387,18 @@ def build_parser() -> argparse.ArgumentParser:
         "--llm-model",
         default="",
         help="model id to use with --llm-base-url (for example qwen2.5:7b-instruct)",
+    )
+    run.add_argument(
+        "--stt-base-url",
+        default="",
+        help="optional loopback OpenAI-compatible STT base URL (for example "
+        "http://127.0.0.1:8001/v1)",
+    )
+    run.add_argument(
+        "--stt-model",
+        default="",
+        help="STT model id to use with --stt-base-url (for example "
+        "Systran/faster-whisper-small)",
     )
     run.set_defaults(handler=_command_run)
 

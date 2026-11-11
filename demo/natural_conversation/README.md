@@ -50,6 +50,180 @@ source ids/provenance, trust status and safe no-data behavior.
 python -m demo.natural_conversation.chat_eval
 ```
 
+## Local voice demo (Speaches STT + Ollama)
+
+This stack adds a local OpenAI-compatible speech-to-text server in front of the
+existing conversation pipeline. Audio goes browser -> Memo -> loopback STT; the
+recognized Spanish text then runs the same `/api/v1/chat` conversation code.
+
+### What is installed (isolated from Memo)
+
+| Item | Value |
+|------|-------|
+| STT server | [Speaches](https://github.com/speaches-ai/speaches), commit `993994f7984bf3fe9655b267448328cf66fccb42`, MIT |
+| Python runtime | CPython 3.12.16 managed by `uv`, in its own venv |
+| STT engine | `faster-whisper` 1.1.1 (MIT) + `ctranslate2` 4.9.0 (MIT) |
+| Model | `Systran/faster-whisper-small`, the CTranslate2 conversion of OpenAI Whisper Small (upstream MIT) |
+| Model size | `model.bin` 483,546,902 bytes; 464 MiB in the isolated cache |
+| Binding | `127.0.0.1:8001` only, CPU `int8`, Spanish (`es`) |
+| Memo app | existing `.venv`, `127.0.0.1:8099`, disposable SQLite only |
+| LLM | the already-running Ollama `qwen2.5:7b-instruct` on `127.0.0.1:11434` |
+
+The server lives outside the repository at
+`~/.local/share/memo-stt/speaches` with its own `.venv`, HF home and cache.
+The Memo virtualenv is not modified, and no Memo dependency was added.
+
+Docker was evaluated first but is not usable non-interactively on this host:
+`docker info` fails with `permission denied` and `sudo -n docker` requires an
+interactive password. Speaches' supported Python/`uv` install path was used
+instead. `ctranslate2` had to be upgraded from the lock's 4.5.0 to 4.9.0 because
+4.5.0 fails to load on this host's glibc 2.43 with
+`cannot enable executable stack as shared object requires`.
+
+Only the Whisper Small model is in the isolated Hugging Face cache. Speaches
+also exposes its bundled `silero_vad_v5` entry; those ONNX files ship inside
+`faster-whisper`, they are not another downloaded Whisper model.
+
+### Start, stop, status
+
+Ollama must already be serving `qwen2.5:7b-instruct` on loopback. The demo
+script never starts a second Ollama server and never stops or reconfigures the
+existing one.
+
+```bash
+# from the repository root
+demo/natural_conversation/demo.sh status
+demo/natural_conversation/demo.sh start
+# open http://127.0.0.1:8099/chat
+demo/natural_conversation/demo.sh stop
+```
+
+Granular commands:
+
+```bash
+demo/natural_conversation/demo.sh start-stt   # Speaches only, loopback :8001
+demo/natural_conversation/demo.sh stop-stt
+demo/natural_conversation/demo.sh start-app   # Memo only, loopback :8099
+demo/natural_conversation/demo.sh stop-app
+demo/natural_conversation/demo.sh restart
+```
+
+`start` refuses to run when Ollama is down or the model is missing, when the
+STT model is missing, or when either loopback port is held by another service.
+`stop` only stops processes this script started, identified by pid file and
+process command line; it never touches Ollama.
+
+To manage Ollama yourself without affecting the demo's isolation:
+
+```bash
+# start the existing service only if it is not already running
+OLLAMA_HOST=127.0.0.1:11434 ollama serve
+
+# unload the model from GPU while leaving the server running
+ollama stop qwen2.5:7b-instruct
+
+# stop the Ollama service using the same mechanism you used to start it
+```
+
+### Provider isolation
+
+`demo.sh` starts the Python CLI, which pins every provider seam before importing
+the application settings:
+
+- `MEMO_STT=openai_compatible`, `MEMO_STT_BASE_URL=http://127.0.0.1:8001/v1`,
+  `MEMO_STT_MODEL=Systran/faster-whisper-small`, `MEMO_STT_LANGUAGE=es`,
+  `MEMO_STT_API_KEY=""`
+- `MEMO_RESPONDER=openai_compatible`,
+  `MEMO_LLM_BASE_URL=http://127.0.0.1:11434/v1`,
+  `MEMO_LLM_MODEL=qwen2.5:7b-instruct`, `MEMO_LLM_API_KEY=""`
+- `MEMO_TTS=disabled` (the only TTS setting; no TTS provider is configured)
+- deterministic embedder, claim extractor/grouper/contradiction detector, and a
+  cleared interpreter endpoint/key/model
+- the disposable demo SQLite URL and `MEMO_ENVIRONMENT=development`
+
+Both provider URLs are checked for loopback before use, and `.env` is never
+read by the script or written by the demo. Environment variables exported by
+the script/CLI take precedence over any developer `.env`.
+
+### Direct STT check
+
+```bash
+curl -sS http://127.0.0.1:8001/v1/audio/transcriptions \
+  -F "file=@/tmp/memo-demo-audio.webm" \
+  -F "model=Systran/faster-whisper-small" \
+  -F "language=es"
+```
+
+The endpoint accepts browser WebM/Opus (including `audio/webm;codecs=opus`) and
+WAV, and returns `{"text": "..."}`. On this host, warm transcription of a
+3-second Spanish WebM/Opus clip took 1.34-1.41 s (5 requests). The first request
+after a restart also loads the model and is slower.
+
+### Voice integration evidence (2026-11-11)
+
+All audio used for validation was synthetic and non-personal: Spanish phrases
+generated locally with the Windows SAPI voice `Microsoft Helena Desktop`, then
+transcoded to 16 kHz WAV and WebM/Opus with PyAV. The fixtures live under
+`/tmp` and are not committed.
+
+Five consecutive `/api/v1/chat/voice` turns shared one disposable conversation:
+
+| Turn | Transcript | Intent | Result |
+|------|------------|--------|--------|
+| 1 | `Hola, ¿Quién era Antonio?` | person_query | Spanish answer; person subject + fact/memory sources |
+| 2 | `¿Qué aficiones tiene Antonio?` | fact_query | `pescar`; fact + person subject sources |
+| 3 | `Quién es Javi?` | person_query | `nieto de Carmen`; relationship/memory + person subject sources |
+| 4 | `Y él.` | person_query | Continuity kept Javi; no invented subject |
+| 5 | `¿Cuál era el trabajo de Paco?` | fact_query | `probablemente un panadero`; probable fact + person subject sources |
+
+The browser path was exercised with Playwright's fake microphone device, not
+physical microphone hardware: the real `/chat` page, consent state,
+`MediaRecorder` (WebM/Opus), `FormData` upload, STT, chat response and DOM
+rendering all ran. That turn returned HTTP 200 with transcript
+`Hola. ¿Quién era Antonio?`, a Spanish answer, sources, no audio (TTS
+disabled), and the answer was visible on the page. Physical microphone capture
+on this machine remains **not tested**.
+
+Warm end-to-end voice response (STT + Qwen answer) was 2.1-7.3 s across the
+turns above; the resource-sampling turn measured 6.11 s. During that turn:
+
+- Memo app RSS: about 115 MiB
+- STT process RSS: about 1.65 GiB (Python/torch/ONNX runtime loaded; CPU only)
+- Ollama `llama-server` RSS: about 1.40 GiB
+- GPU 0 memory: 4663 -> 4665 MiB, utilization up to 95%, attributed only to
+  `llama-server`
+- STT was absent from `nvidia-smi --query-compute-apps` once
+  `CUDA_VISIBLE_DEVICES=""` was set; inference stayed on CPU
+- minimum MemAvailable observed: about 7.5 GiB
+
+STT failure was verified independently: stopping Speaches while Memo stayed up
+returned HTTP 400 `No usable text...` in 13 ms, the app stayed healthy, and the
+next request after restarting Speaches succeeded. The browser boundary also
+returned `415` for an unsupported media type and `400` for an empty upload.
+
+### Known limitations
+
+- Whisper Small sometimes drops the opening question mark. A flat transcript
+  such as `a que se dedicaba Paco.` is routed as general chat; phrase the
+  question with an interrogative at the start (for example
+  `¿Cuál era el trabajo de Paco?`) or accept that routing limitation.
+- The demo uses speech-to-text only. `MEMO_TTS=disabled`; replies have no audio.
+- The fake-microphone browser test validates browser capture code with a
+  synthetic device, not a real microphone on this host.
+- Speaches is an all-in-one server and its venv includes TTS libraries even
+  though no TTS model is configured or called. No paid service is contacted.
+
+### Tests
+
+The full project suite passes. Because the developer `.env` on this host
+contains an admin password and chat secret, the exact local command neutralizes
+those two values so the test client exercises the documented development
+behavior:
+
+```bash
+MEMO_ADMIN_PASSWORD= MEMO_CHAT_SESSION_SECRET= .venv/bin/python -m pytest -q
+```
+
 ## 10-minute manual script
 
 Use the chat UI or `POST /api/v1/chat`. For the API, reuse the returned
@@ -164,5 +338,8 @@ anything; that is outside this disposable SQLite demo.
 ## Files
 
 - `seed.py` — fictional Spanish dataset plus path safety guards.
-- `cli.py` — `seed`, `run`, `reset`, `eval`, `check-llm`.
+- `cli.py` — `seed`, `run`, `reset`, `eval`, `check-llm`; `run` accepts
+  loopback-only LLM and STT endpoints.
+- `demo.sh` — local-only start/stop/status for Speaches STT and Memo; never
+  touches Ollama or `.env`.
 - `chat_eval.py` — scripted end-to-end evaluation.
