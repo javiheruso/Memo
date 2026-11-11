@@ -55,9 +55,12 @@ python -m demo.natural_conversation.chat_eval
 `qwen_eval.py` runs a bounded 34-turn script through the real
 `POST /api/v1/chat` route with the fictional demo universe, the deterministic
 embedder, and the real responder pointed at a loopback OpenAI-compatible
-server. It records per-turn latency, intent, source validity, loop/invention
-checks and every fail-closed fallback category. Fallback records store only the
-safe category, never prompts, model output, ids or credentials.
+server. It records per-turn latency, intent, source validity, a textual
+claim audit and every fail-closed fallback category. The claim audit separates
+model-accepted answers with supported claims from answers with unsupported or
+source-absent personal claims; deterministic fallbacks are recorded as their own
+outcome. Fallback records store only the safe category, never prompts, model
+output, ids or credentials.
 
 ```bash
 python -m demo.natural_conversation.qwen_eval \

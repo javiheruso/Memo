@@ -914,3 +914,107 @@ async def test_stt_transcript_artifact_does_not_reoffer_positive_topic(
     assert "playa" not in body["answer"].lower()
     assert "costura" not in body["answer"].lower()
     assert responder.calls[-1]["style"].offer_positive_topics is False
+
+
+async def test_sensitive_hospital_question_never_accepts_invented_memory_detail(
+    app_client: AsyncClient,
+    natural_demo: NaturalDemoUniverse,
+) -> None:
+    payload = json.dumps(
+        {
+            "answer": "Carmen estuvo en el hospital una semana en 1987.",
+            "sources": [],
+        }
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, json={"choices": [{"message": {"content": payload}}]}
+        )
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handler)
+    ) as model_client:
+        _use_responder(
+            OpenAICompatibleResponder(
+                base_url="http://llm.test",
+                model="test-model",
+                client=model_client,
+            )
+        )
+        try:
+            response = await app_client.post(
+                API, json={"message": "¿Te acuerdas del hospital?"}
+            )
+        finally:
+            _forget_responder()
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert "No quiero inventar detalles" in body["answer"]
+    assert "1987" not in body["answer"]
+    assert "hospital" not in body["answer"].lower()
+    assert body["sources"] == []
+
+
+async def test_person_answer_cannot_reattribute_a_fact_to_another_person(
+    app_client: AsyncClient,
+    natural_demo: NaturalDemoUniverse,
+) -> None:
+    payload = json.dumps(
+        {
+            "answer": (
+                "María es la hija de Carmen. Carmen es maestra. También "
+                "recuerdo que llevó a María a su primer día de colegio en "
+                "Santa Pola."
+            ),
+            "sources": [
+                {
+                    "entity_type": "person",
+                    "entity_id": str(natural_demo.person_ids["maria"]),
+                },
+                {
+                    "entity_type": "relationship",
+                    "entity_id": str(natural_demo.relationship_ids["maria_carmen"]),
+                },
+                {
+                    "entity_type": "fact",
+                    "entity_id": str(natural_demo.fact_ids["maria_occupation"]),
+                },
+                {
+                    "entity_type": "memory",
+                    "entity_id": str(natural_demo.memory_ids["maria_school"]),
+                },
+            ],
+        }
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, json={"choices": [{"message": {"content": payload}}]}
+        )
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handler)
+    ) as model_client:
+        _use_responder(
+            OpenAICompatibleResponder(
+                base_url="http://llm.test",
+                model="test-model",
+                client=model_client,
+            )
+        )
+        try:
+            response = await app_client.post(API, json={"message": "¿Quién es María?"})
+        finally:
+            _forget_responder()
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["answer"] == "María era hijo de Carmen."
+    assert "maestra" not in body["answer"]
+    assert "colegio" not in body["answer"]
+    assert {source["entity_type"] for source in body["sources"]} == {
+        "person",
+        "relationship",
+    }

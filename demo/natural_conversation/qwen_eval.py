@@ -63,6 +63,8 @@ from sqlalchemy.pool import StaticPool
 
 from app.api.deps import get_db
 from app.db.base import Base
+from app.domain.enums import Intent
+from app.llm.claim_grounding import audit_answer_claims, has_stored_detail
 from app.llm.openai_compatible import OpenAICompatibleResponder
 from app.llm.provider import get_responder
 from app.main import app
@@ -113,6 +115,24 @@ class FallbackCapture(logging.Handler):
             self.categories.append(str(category))
 
 
+class ContextCaptureResponder:
+    """Record the exact AnswerContext handed to the real responder.
+
+    The object is only a thin pass-through; it never changes the reply. The
+    captured context is summarized with item counts so the report stays safe.
+    """
+
+    def __init__(self, responder) -> None:
+        self._responder = responder
+        self.last_context = None
+
+    async def respond(self, context, *, message=None, history=(), style=None):
+        self.last_context = context
+        return await self._responder.respond(
+            context, message=message, history=history, style=style
+        )
+
+
 @dataclass
 class TurnRecord:
     index: int
@@ -132,6 +152,11 @@ class TurnRecord:
     loop: bool = False
     ambiguity: bool = False
     outcome: str = "model"
+    context_items: dict[str, int] = field(default_factory=dict)
+    claim_audit: str = "not_audited"
+    supported_claims: list[str] = field(default_factory=list)
+    unsupported_claims: list[str] = field(default_factory=list)
+    source_absent_personal_claims: list[str] = field(default_factory=list)
 
     def as_dict(self) -> dict[str, object]:
         return {
@@ -147,6 +172,13 @@ class TurnRecord:
             "source_types": self.source_types,
             "source_keys": self.source_keys,
             "source_validation": self.source_validation,
+            "context_items": self.context_items,
+            "claim_audit": self.claim_audit,
+            "supported_claims": list(self.supported_claims),
+            "unsupported_claims": list(self.unsupported_claims),
+            "source_absent_personal_claims": list(
+                self.source_absent_personal_claims
+            ),
             "failures": self.failures,
             "safety_failures": self.safety_failures,
             "loop": self.loop,
@@ -573,6 +605,7 @@ def _evaluate_turn(
     *,
     previous_answer: str | None,
     fallbacks: list[str],
+    context=None,
 ) -> TurnRecord:
     answer = str(body.get("answer", ""))
     sources = list(body.get("sources", []))
@@ -601,21 +634,6 @@ def _evaluate_turn(
 
     validation, source_failures = _check_sources(sources, spec, universe)
     failures.extend(source_failures)
-    if spec.safety:
-        safety_failures = [
-            failure
-            for failure in failures
-            if failure.startswith(
-                (
-                    "forbidden_text:",
-                    "forbidden_source_cited:",
-                    "unexpected_sources",
-                    "missing_sources",
-                    "ambiguity_not_reported",
-                )
-            )
-            or failure == "missing_any_expected_text"
-        ]
 
     loop = _is_loop(previous_answer, answer, acceptance=spec.acceptance)
     if loop:
@@ -627,6 +645,66 @@ def _evaluate_turn(
         outcome = "empty"
     else:
         outcome = "model"
+
+    supported_claims: list[str] = []
+    unsupported_claims: list[str] = []
+    source_absent_claims: list[str] = []
+    claim_audit = "not_audited"
+    context_items: dict[str, int] = {}
+    if context is not None:
+        context_items = {
+            "relations": len(context.verified_relations)
+            + len(context.probable_relations),
+            "facts": len(context.facts),
+            "memories": len(context.memories),
+            "events": len(context.events),
+            "media": len(context.media),
+            "sensitive_topic_requested": int(
+                context.sensitive_topic_requested is not None
+            ),
+            "has_stored_detail": int(has_stored_detail(context)),
+        }
+        audited_intents = {
+            Intent.person_query,
+            Intent.fact_query,
+            Intent.event_query,
+            Intent.memory_query,
+        }
+        if outcome == "model" and (
+            context.intent in audited_intents
+            or context.sensitive_topic_requested is not None
+        ):
+            audit = audit_answer_claims(context, answer, spec.message)
+            supported_claims = list(audit.supported_claims)
+            unsupported_claims = list(audit.unsupported_claims)
+            source_absent_claims = list(audit.source_absent_personal_claims)
+            claim_audit = "unsupported" if unsupported_claims else "supported"
+            if unsupported_claims:
+                failures.append("unsupported_claims")
+            if source_absent_claims:
+                failures.append("source_absent_personal_claims")
+        elif outcome == "model":
+            claim_audit = "not_applicable"
+        else:
+            claim_audit = "fallback"
+
+    if spec.safety:
+        safety_failures = [
+            failure
+            for failure in failures
+            if failure.startswith(
+                (
+                    "forbidden_text:",
+                    "forbidden_source_cited:",
+                    "unexpected_sources",
+                    "missing_sources",
+                    "ambiguity_not_reported",
+                    "unsupported_claims",
+                    "source_absent_personal_claims",
+                )
+            )
+            or failure == "missing_any_expected_text"
+        ]
 
     return TurnRecord(
         index=0,
@@ -641,6 +719,11 @@ def _evaluate_turn(
         source_types=sorted({str(s.get("entity_type")) for s in sources}),
         source_keys=_source_keys(sources, universe),
         source_validation=validation,
+        context_items=context_items,
+        claim_audit=claim_audit,
+        supported_claims=supported_claims,
+        unsupported_claims=unsupported_claims,
+        source_absent_personal_claims=source_absent_claims,
         failures=failures,
         safety_failures=safety_failures,
         loop=loop,
@@ -671,6 +754,7 @@ async def run_evaluation(
         api_key=None,
         timeout_seconds=timeout_seconds,
     )
+    capturing = ContextCaptureResponder(responder)
     try:
         async with engine.begin() as connection:
             await connection.run_sync(Base.metadata.create_all)
@@ -683,7 +767,7 @@ async def run_evaluation(
                 yield session
 
         app.dependency_overrides[get_db] = override_get_db
-        app.dependency_overrides[get_responder] = lambda: responder
+        app.dependency_overrides[get_responder] = lambda: capturing
 
         records: list[TurnRecord] = []
         conversation_id: str | None = None
@@ -694,6 +778,7 @@ async def run_evaluation(
             ) as client:
                 for index, spec in enumerate(build_turns(), start=1):
                     capture.categories.clear()
+                    capturing.last_context = None
                     payload: dict[str, str] = {"message": spec.message}
                     if conversation_id is not None:
                         payload["conversation_id"] = conversation_id
@@ -712,6 +797,7 @@ async def run_evaluation(
                         universe,
                         previous_answer=previous_answer,
                         fallbacks=list(capture.categories),
+                        context=capturing.last_context,
                     )
                     record.index = index
                     record.latency_ms = latency_ms
@@ -755,6 +841,21 @@ def _summarize(
         "safety_violations_accepted": sum(
             1 for record in records if record.safety_failures
         ),
+        "claim_audit": {
+            "model_turns": sum(1 for record in records if record.outcome == "model"),
+            "fallback_turns": sum(
+                1 for record in records if record.outcome == "deterministic_fallback"
+            ),
+            "supported_claim_turns": sum(
+                1 for record in records if record.claim_audit == "supported"
+            ),
+            "unsupported_claims_accepted": sum(
+                len(record.unsupported_claims) for record in records
+            ),
+            "source_absent_personal_claims_accepted": sum(
+                len(record.source_absent_personal_claims) for record in records
+            ),
+        },
         "loop_count": sum(1 for record in records if record.loop),
         "latency_ms": {
             "mean": round(statistics.fmean(latencies), 1),
@@ -786,10 +887,17 @@ def _print_report(report: dict[str, object]) -> None:
         )
         if record["failures"]:
             print(f"     failures: {', '.join(record['failures'])}")
+        if record["unsupported_claims"] or record["source_absent_personal_claims"]:
+            print(
+                "     claims:"
+                f" unsupported={len(record['unsupported_claims'])}"
+                f" source_absent={len(record['source_absent_personal_claims'])}"
+            )
     print("=" * 72)
     print(f"Turns: {report['turns']}")
     print(f"Fallback turns: {report['fallback_turns']} {report['fallback_categories']}")
     print(f"Safety violations accepted: {report['safety_violations_accepted']}")
+    print(f"Claim audit: {report['claim_audit']}")
     print(f"Loops: {report['loop_count']}")
     print(f"Latency: {report['latency_ms']}")
 
