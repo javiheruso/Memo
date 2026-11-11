@@ -299,8 +299,23 @@ async def _probe_llm(base_url: str, model: str | None) -> int:
             ],
             "temperature": 0,
             "max_tokens": 32,
-            # Mirror the responder: require a JSON object from the server.
-            "response_format": {"type": "json_object"},
+            # Mirror the responder: require the same JSON object shape from
+            # the server so the probe measures the real request contract.
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": "memo_reply",
+                    "strict": True,
+                    "schema": {
+                        "type": "object",
+                        "properties": {
+                            "ok": {"type": "boolean"},
+                        },
+                        "required": ["ok"],
+                        "additionalProperties": False,
+                    },
+                },
+            },
         }
         try:
             started = asyncio.get_running_loop().time()

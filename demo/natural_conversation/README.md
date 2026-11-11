@@ -50,6 +50,28 @@ source ids/provenance, trust status and safe no-data behavior.
 python -m demo.natural_conversation.chat_eval
 ```
 
+## Real-Qwen fallback evaluation
+
+`qwen_eval.py` runs a bounded 34-turn script through the real
+`POST /api/v1/chat` route with the fictional demo universe, the deterministic
+embedder, and the real responder pointed at a loopback OpenAI-compatible
+server. It records per-turn latency, intent, source validity, loop/invention
+checks and every fail-closed fallback category. Fallback records store only the
+safe category, never prompts, model output, ids or credentials.
+
+```bash
+python -m demo.natural_conversation.qwen_eval \
+  --base-url http://127.0.0.1:11434/v1 \
+  --model qwen2.5:7b-instruct
+```
+
+The JSON report goes to `/tmp/memo-qwen-eval` by default. The URL must be
+loopback; a missing server is reported and the script never starts, downloads
+or reconfigures one. The script covers ordinary chat, profile-topic
+rejection/choice, person/family/fact and memory answers, pronoun/elliptical
+continuity, topic change, no-data, ambiguity, acceptance and sensitive
+boundaries.
+
 ## Local voice demo (Speaches STT + Ollama)
 
 This stack adds a local OpenAI-compatible speech-to-text server in front of the
