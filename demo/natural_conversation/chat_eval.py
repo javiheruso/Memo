@@ -160,8 +160,9 @@ def _print_report(results: list[TurnResult], total_ms: float) -> None:
         f"(media {total_ms / len(results):.1f} ms/turno)."
     )
     print(
-        "Límites: el embedder determinista compara tokens, no semántica real; "
-        "no hay servidor LLM local disponible en esta sesión."
+        "Límites: esta evaluación fija el responder determinista y el embedder "
+        "determinista; compara tokens, no semántica real. Para un modelo local, "
+        "usa `cli run --llm-base-url ... --llm-model ...`."
     )
 
 

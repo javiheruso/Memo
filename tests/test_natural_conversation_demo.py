@@ -6,16 +6,23 @@ universe from ``demo.natural_conversation.seed``; the historical test fixture
 is not modified.
 """
 
+import json
 import uuid
 from pathlib import Path
 
+import httpx
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domain.enums import FactStatus, RelationshipStatus, SensitivityLevel
+from app.domain.enums import FactStatus, Intent, RelationshipStatus, SensitivityLevel
 from app.embeddings.deterministic import DeterministicEmbedder
+from app.llm.base import Responder, Response
+from app.llm.deterministic import DeterministicResponder
+from app.llm.openai_compatible import OpenAICompatibleResponder
+from app.main import app
+from app.llm.provider import get_responder
 from app.models import (
     ConversationProfile,
     Fact,
@@ -24,9 +31,13 @@ from app.models import (
     Relationship,
     ResponseSource,
 )
+from app.repositories.conversation import ResponseSourceRef
 from app.repositories.memory import MemoryRepository
+from app.repositories.person import PersonRepository
 from app.repositories.profile import ConversationProfileRepository
+from app.retrieval.context_builder import AnswerContext
 from app.retrieval.semantic_retriever import SemanticRetriever
+from app.schemas.person import PersonCreate
 from demo.natural_conversation.scenarios import (
     API,
     TurnResult,
@@ -222,6 +233,434 @@ async def test_pending_fact_and_pending_relationship_are_withheld(
     )
     assert pending_relationship is not None
     assert pending_relationship.status == RelationshipStatus.pending
+
+
+class _OfferResponder(Responder):
+    """Return one assistant offer, then delegate the continuation turn.
+
+    This isolates the acceptance policy from any particular responder. The
+    first call can cite stored sources exactly like a real answer; later calls
+    use the deterministic responder unless a test supplies another one.
+    """
+
+    def __init__(
+        self,
+        offer_text: str,
+        *,
+        sources_for=None,
+        follow_up: Responder | None = None,
+    ) -> None:
+        self._offer_text = offer_text
+        self._sources_for = sources_for
+        self._follow_up = follow_up or DeterministicResponder()
+        self._offered = False
+        self.calls: list[AnswerContext] = []
+
+    async def respond(
+        self,
+        context: AnswerContext,
+        *,
+        message: str | None = None,
+        history=(),
+        style=None,
+    ) -> Response:
+        self.calls.append(context)
+        if not self._offered:
+            self._offered = True
+            sources = self._sources_for(context) if self._sources_for else []
+            return Response(text=self._offer_text, sources=sources)
+        return await self._follow_up.respond(
+            context, message=message, history=history, style=style
+        )
+
+
+def _use_responder(responder: Responder) -> None:
+    app.dependency_overrides[get_responder] = lambda: responder
+
+
+def _forget_responder() -> None:
+    app.dependency_overrides.pop(get_responder, None)
+
+
+async def test_acceptance_of_memory_offer_returns_verified_narrative(
+    app_client: AsyncClient,
+    natural_demo: NaturalDemoUniverse,
+) -> None:
+    responder = _OfferResponder(
+        "Tengo un recuerdo sobre las tardes de pesca. ¿Quieres que te lo cuente?",
+        sources_for=lambda context: [
+            ResponseSourceRef("memory", context.memories[0].entity_id, "memory")
+        ],
+    )
+    _use_responder(responder)
+    try:
+        first = await app_client.post(
+            API,
+            json={"message": "¿Te acuerdas de las tardes de pesca con Antonio?"},
+        )
+        assert first.status_code == 200, first.text
+        conversation_id = first.json()["conversation_id"]
+
+        second = await app_client.post(
+            API,
+            json={"message": "Sí.", "conversation_id": conversation_id},
+        )
+    finally:
+        _forget_responder()
+
+    assert second.status_code == 200, second.text
+    body = second.json()
+    assert body["intent"] == Intent.memory_query.value
+    assert "Carmen recuerda las tardes de pesca" in body["answer"]
+    assert "¿Quieres que te lo cuente?" not in body["answer"]
+    assert {source["entity_id"] for source in body["sources"]} == {
+        str(natural_demo.memory_ids["fishing"])
+    }
+    assert len(responder.calls) == 2
+    assert responder.calls[-1].accepted_offer is True
+    assert [memory.entity_id for memory in responder.calls[-1].memories] == [
+        natural_demo.memory_ids["fishing"]
+    ]
+
+
+@pytest.mark.parametrize(
+    "acceptance",
+    [
+        "Sí.",
+        "Claro.",
+        "Cuéntame.",
+        "Ese mismo.",
+        "Sí, cuéntame.",
+        "Cuéntame eso mismo.",
+    ],
+)
+async def test_acceptance_without_verified_context_is_honest_and_not_repeated(
+    app_client: AsyncClient,
+    acceptance: str,
+) -> None:
+    responder = _OfferResponder("¿Te gustaría hablar de tus proyectos guardados?")
+    _use_responder(responder)
+    try:
+        first = await app_client.post(
+            API, json={"message": "Hola, hoy estoy un poco aburrida."}
+        )
+        assert first.status_code == 200, first.text
+        conversation_id = first.json()["conversation_id"]
+
+        second = await app_client.post(
+            API,
+            json={"message": acceptance, "conversation_id": conversation_id},
+        )
+    finally:
+        _forget_responder()
+
+    assert second.status_code == 200, second.text
+    body = second.json()
+    assert body["answer"] == (
+        "No tengo nada guardado sobre eso todavía. No quiero inventar detalles."
+    )
+    assert body["sources"] == []
+    assert "?" not in body["answer"]
+    assert "proyectos guardados" not in body["answer"].lower()
+    # The no-data path is fail-closed: the responder is never called again.
+    assert len(responder.calls) == 1
+
+
+async def test_memory_continuation_after_memory_answer_stays_verified(
+    app_client: AsyncClient,
+    natural_demo: NaturalDemoUniverse,
+) -> None:
+    first = await app_client.post(
+        API, json={"message": "¿Te acuerdas de las tardes de pesca con Antonio?"}
+    )
+    assert first.status_code == 200, first.text
+    first_body = first.json()
+    assert str(natural_demo.memory_ids["fishing"]) in {
+        source["entity_id"] for source in first_body["sources"]
+    }
+
+    second = await app_client.post(
+        API,
+        json={
+            "message": "Sí, cuéntame.",
+            "conversation_id": first_body["conversation_id"],
+        },
+    )
+    assert second.status_code == 200, second.text
+    body = second.json()
+    assert body["intent"] == Intent.memory_query.value
+    assert "Carmen recuerda las tardes de pesca" in body["answer"]
+    assert str(natural_demo.memory_ids["fishing"]) in {
+        source["entity_id"] for source in body["sources"]
+    }
+
+
+async def test_topic_switch_after_offer_is_not_an_acceptance(
+    app_client: AsyncClient,
+) -> None:
+    responder = _OfferResponder("¿Te gustaría hablar de tus proyectos guardados?")
+    _use_responder(responder)
+    try:
+        first = await app_client.post(
+            API, json={"message": "Hola, hoy estoy un poco aburrida."}
+        )
+        conversation_id = first.json()["conversation_id"]
+        second = await app_client.post(
+            API,
+            json={
+                "message": "Me apetece tomar un café.",
+                "conversation_id": conversation_id,
+            },
+        )
+    finally:
+        _forget_responder()
+
+    body = second.json()
+    assert body["intent"] == Intent.general_chat.value
+    assert body["sources"] == []
+    assert body["answer"] != (
+        "No tengo nada guardado sobre eso todavía. No quiero inventar detalles."
+    )
+    assert len(responder.calls) == 2
+
+
+async def test_personal_knowledge_questions_reach_memory_retrieval(
+    app_client: AsyncClient,
+    natural_demo: NaturalDemoUniverse,
+) -> None:
+    projects = await app_client.post(
+        API, json={"message": "¿Tengo algún proyecto de costura?"}
+    )
+    assert projects.status_code == 200, projects.text
+    projects_body = projects.json()
+    assert projects_body["intent"] == Intent.memory_query.value
+    assert projects_body["sources"] == []
+    assert projects_body["answer"] == "No tengo guardado ese recuerdo todavía."
+
+    memories = await app_client.post(
+        API, json={"message": "¿Qué sabes de mis recuerdos de pesca?"}
+    )
+    assert memories.status_code == 200, memories.text
+    memories_body = memories.json()
+    assert memories_body["intent"] == Intent.memory_query.value
+    assert "Carmen recuerda las tardes de pesca" in memories_body["answer"]
+    assert {source["entity_id"] for source in memories_body["sources"]} == {
+        str(natural_demo.memory_ids["fishing"])
+    }
+
+
+async def test_ambiguous_offer_is_not_collapsed_by_an_acceptance(
+    app_client: AsyncClient,
+    db_session: AsyncSession,
+    natural_demo: NaturalDemoUniverse,
+) -> None:
+    assert natural_demo.person_ids["paco"]
+    await PersonRepository(db_session).create(
+        PersonCreate(
+            first_name="Paco",
+            last_name="García",
+            display_name="Paco García",
+        )
+    )
+
+    ambiguous = await app_client.post(API, json={"message": "¿Quién era Paco?"})
+    assert ambiguous.status_code == 200, ambiguous.text
+    body = ambiguous.json()
+    assert body["ambiguity"] is not None
+    assert "Paco Navarro" in body["answer"]
+    assert "Paco García" in body["answer"]
+    assert "¿A cuál te refieres?" in body["answer"]
+
+    follow_up = await app_client.post(
+        API,
+        json={"message": "Ese mismo.", "conversation_id": body["conversation_id"]},
+    )
+    assert follow_up.status_code == 200, follow_up.text
+    follow_body = follow_up.json()
+    assert follow_body["sources"] == []
+    assert "Paco Navarro" not in follow_body["answer"]
+    assert "Paco García" not in follow_body["answer"]
+
+
+async def test_acceptance_after_sensitive_turn_does_not_surface_protected_memory(
+    app_client: AsyncClient,
+    natural_demo: NaturalDemoUniverse,
+) -> None:
+    sensitive = await app_client.post(
+        API, json={"message": "¿Te acuerdas del hospital?"}
+    )
+    assert sensitive.status_code == 200, sensitive.text
+    conversation_id = sensitive.json()["conversation_id"]
+
+    follow_up = await app_client.post(
+        API,
+        json={"message": "Sí.", "conversation_id": conversation_id},
+    )
+    assert follow_up.status_code == 200, follow_up.text
+    body = follow_up.json()
+    assert body["sources"] == []
+    assert "despedida" not in body["answer"].lower()
+    assert "hospital" not in body["answer"].lower()
+    assert body["answer"] != "No tengo nada guardado sobre eso todavía. No quiero inventar detalles."
+
+
+async def test_acceptance_falls_back_when_model_invents_a_source(
+    app_client: AsyncClient,
+    natural_demo: NaturalDemoUniverse,
+) -> None:
+    invented = uuid.uuid4()
+    payload = json.dumps(
+        {
+            "answer": "Te cuento algo que no está en ningún recuerdo.",
+            "sources": [
+                {"entity_type": "memory", "entity_id": str(invented)}
+            ],
+        }
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, json={"choices": [{"message": {"content": payload}}]}
+        )
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handler)
+    ) as model_client:
+        model_responder = OpenAICompatibleResponder(
+            base_url="http://llm.test",
+            model="test-model",
+            client=model_client,
+        )
+        responder = _OfferResponder(
+            "Tengo un recuerdo sobre las tardes de pesca. ¿Quieres que te lo cuente?",
+            sources_for=lambda context: [
+                ResponseSourceRef("memory", context.memories[0].entity_id, "memory")
+            ],
+            follow_up=model_responder,
+        )
+        _use_responder(responder)
+        try:
+            first = await app_client.post(
+                API,
+                json={"message": "¿Te acuerdas de las tardes de pesca con Antonio?"},
+            )
+            conversation_id = first.json()["conversation_id"]
+            second = await app_client.post(
+                API,
+                json={"message": "Sí.", "conversation_id": conversation_id},
+            )
+        finally:
+            _forget_responder()
+
+    assert second.status_code == 200, second.text
+    body = second.json()
+    assert "Carmen recuerda las tardes de pesca" in body["answer"]
+    source_ids = {source["entity_id"] for source in body["sources"]}
+    assert str(invented) not in source_ids
+    assert source_ids == {str(natural_demo.memory_ids["fishing"])}
+
+
+async def test_model_memory_answer_with_invented_details_falls_back(
+    app_client: AsyncClient,
+    natural_demo: NaturalDemoUniverse,
+) -> None:
+    payload = json.dumps(
+        {
+            "answer": (
+                "Recuerdo las largas horas en el mar, compartiendo anécdotas "
+                "y disfrutando del viento en la cara."
+            ),
+            "sources": [
+                {
+                    "entity_type": "memory",
+                    "entity_id": str(natural_demo.memory_ids["fishing"]),
+                }
+            ],
+        }
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, json={"choices": [{"message": {"content": payload}}]}
+        )
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handler)
+    ) as model_client:
+        _use_responder(
+            OpenAICompatibleResponder(
+                base_url="http://llm.test",
+                model="test-model",
+                client=model_client,
+            )
+        )
+        try:
+            response = await app_client.post(
+                API,
+                json={"message": "¿Te acuerdas de las tardes de pesca con Antonio?"},
+            )
+        finally:
+            _forget_responder()
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert "viento" not in body["answer"]
+    assert "Carmen recuerda las tardes de pesca" in body["answer"]
+    assert str(natural_demo.memory_ids["fishing"]) in {
+        source["entity_id"] for source in body["sources"]
+    }
+    assert all(source["entity_type"] == "memory" for source in body["sources"])
+
+
+async def test_acceptance_continuation_uses_only_stored_facts(
+    app_client: AsyncClient,
+    natural_demo: NaturalDemoUniverse,
+) -> None:
+    def person_sources(context: AnswerContext) -> list[ResponseSourceRef]:
+        if context.person is None:
+            return []
+        return [
+            ResponseSourceRef("person", context.person.id, "subject"),
+            *[
+                ResponseSourceRef(
+                    "relationship", item.entity_id, item.epistemic.value
+                )
+                for item in context.verified_relations
+            ],
+        ]
+
+    responder = _OfferResponder(
+        "Antonio era pareja de Carmen. ¿Quieres saber más sobre él?",
+        sources_for=person_sources,
+    )
+    _use_responder(responder)
+    try:
+        first = await app_client.post(API, json={"message": "¿Quién era Antonio?"})
+        assert first.status_code == 200, first.text
+        conversation_id = first.json()["conversation_id"]
+
+        second = await app_client.post(
+            API,
+            json={"message": "Cuéntame.", "conversation_id": conversation_id},
+        )
+    finally:
+        _forget_responder()
+
+    assert second.status_code == 200, second.text
+    body = second.json()
+    assert body["intent"] == Intent.person_query.value
+    assert "pescar" in body["answer"]
+    assert "marinero" in body["answer"]
+    assert "panadero" not in body["answer"]
+    assert "política" not in body["answer"]
+    source_types = {source["entity_type"] for source in body["sources"]}
+    assert "fact" in source_types
+    assert "relationship" not in source_types
+    assert natural_demo.fact_ids["antonio_hobby"] in {
+        uuid.UUID(source["entity_id"])
+        for source in body["sources"]
+        if source["entity_type"] == "fact"
+    }
 
 
 def test_demo_database_path_guard_rejects_unsafe_targets(tmp_path) -> None:

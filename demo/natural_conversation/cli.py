@@ -132,21 +132,46 @@ def _command_run(args: argparse.Namespace) -> int:
     path = ensure_safe_demo_path(args.database)
     asyncio.run(_ensure_seeded(path, reset=args.reset))
 
+    llm_base_url = args.llm_base_url.strip()
+    llm_model = args.llm_model.strip()
+    if llm_base_url:
+        if not _is_loopback(llm_base_url):
+            print(
+                "Refusing a non-loopback LLM URL. The demo only talks to a "
+                "local server; no remote or paid provider is contacted.",
+                file=sys.stderr,
+            )
+            return 2
+        if not llm_model:
+            print(
+                "--llm-model is required with --llm-base-url.",
+                file=sys.stderr,
+            )
+            return 2
+
     # These values are set before importing the application settings. They
-    # explicitly keep the demo local, SQLite-only and deterministic.
+    # explicitly keep the demo local and SQLite-only. The responder stays
+    # deterministic unless a loopback LLM endpoint was requested explicitly.
     os.environ["MEMO_DATABASE_URL"] = _database_url(path)
     os.environ["MEMO_ENVIRONMENT"] = "development"
-    os.environ["MEMO_RESPONDER"] = "deterministic"
     os.environ["MEMO_EMBEDDER"] = "deterministic"
     os.environ["MEMO_AUTO_MIGRATE"] = "false"
     # Do not reuse any local admin/chat secret or provider configuration.
     os.environ["MEMO_ADMIN_PASSWORD"] = ""
     os.environ["MEMO_CHAT_SESSION_SECRET"] = ""
     os.environ["MEMO_INTERPRETER"] = ""
-    os.environ["MEMO_LLM_BASE_URL"] = ""
-    os.environ["MEMO_LLM_API_KEY"] = ""
     os.environ["MEMO_EMBEDDER_BASE_URL"] = ""
     os.environ["MEMO_EMBEDDER_API_KEY"] = ""
+    if llm_base_url:
+        os.environ["MEMO_RESPONDER"] = "openai_compatible"
+        os.environ["MEMO_LLM_BASE_URL"] = llm_base_url
+        os.environ["MEMO_LLM_MODEL"] = llm_model
+        os.environ["MEMO_LLM_API_KEY"] = ""
+    else:
+        os.environ["MEMO_RESPONDER"] = "deterministic"
+        os.environ["MEMO_LLM_BASE_URL"] = ""
+        os.environ["MEMO_LLM_MODEL"] = ""
+        os.environ["MEMO_LLM_API_KEY"] = ""
 
     import uvicorn
 
@@ -154,7 +179,11 @@ def _command_run(args: argparse.Namespace) -> int:
 
     print("Memo natural-conversation demo (fictional data only)")
     print(f"  database: {path}")
-    print("  responder/embedder: deterministic")
+    print("  embedder: deterministic")
+    print(
+        "  responder: "
+        + (f"openai_compatible ({llm_model} at {llm_base_url})" if llm_base_url else "deterministic")
+    )
     print(f"  chat UI:  http://{args.host}:{args.port}/chat")
     print(f"  API:      http://{args.host}:{args.port}/api/v1/chat")
     print("  stop with Ctrl+C; reset with "
@@ -305,6 +334,17 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--host", default="127.0.0.1")
     run.add_argument("--port", type=int, default=8099)
     run.add_argument("--reset", action="store_true", help="delete it first")
+    run.add_argument(
+        "--llm-base-url",
+        default="",
+        help="optional loopback OpenAI-compatible base URL (for example "
+        "http://127.0.0.1:11434/v1)",
+    )
+    run.add_argument(
+        "--llm-model",
+        default="",
+        help="model id to use with --llm-base-url (for example qwen2.5:7b-instruct)",
+    )
     run.set_defaults(handler=_command_run)
 
     reset = subparsers.add_parser("reset", help="delete the demo database")

@@ -81,19 +81,49 @@ remembering something that is not in the seeded memories, and response latency.
 The automated script prints per-turn latency; with the deterministic responder
 it is in the low milliseconds.
 
+## Acceptance follow-up check
+
+The reported real-LLM failure was an offer/acceptance loop:
+
+```text
+Memo: ¿Te gustaría hablar de tus proyectos guardados?
+User: Sí.
+Memo: Tenemos algunos proyectos guardados. ¿Te gustaría hablar de ellos?
+User: Sí.
+Memo: Tenemos algunos proyectos guardados. ¿Te gustaría hablar de ellos?
+```
+
+The fixed behavior is:
+
+- `sí`, `claro`, `cuéntame`, `ese mismo`, `sí, cuéntame`, and `sobre <tema>`
+  are treated as continuations only when the immediately previous assistant
+  turn asked/offered something, or when it was a memory answer with sources.
+- A continuation uses only the sources that assistant turn actually cited.
+  If there are none, Memo answers honestly and the responder is not called
+  again, so an ungrounded offer cannot restart the loop.
+- Memory answers are checked against the exact stored narratives; a model
+  answer that invents details falls back to the deterministic renderer.
+- Ambiguity is never resolved by an acceptance, sensitive-topic boundaries
+  are not crossed, and unrelated topic switches stay general chat.
+
+The integration tests cover all of these cases through the real
+`POST /api/v1/chat` route:
+
+```bash
+python -m pytest tests/test_natural_conversation_demo.py -q
+```
+
 ## LLM and semantic availability
 
-This session found **no local OpenAI-compatible server** and **no local
-embedding model/runtime** (no Ollama, llama.cpp server, sentence-transformers,
-torch, or cached model). Therefore the demo uses only:
+The default demo still uses only:
 
 - the deterministic responder, and
 - the deterministic bag-of-tokens embedder.
 
 That embedder is **not** a real semantic model. It ranks memories by shared
-tokens, so semantically related paraphrases without shared words are not
-retrieved, and function words can create weak extra hits. The demo only claims
-token-overlap recall, never real semantic retrieval.
+content tokens (common function words are ignored), so paraphrases without
+shared words are not retrieved. The demo only claims token-overlap recall,
+never real semantic retrieval.
 
 Check local availability non-destructively:
 
@@ -101,18 +131,26 @@ Check local availability non-destructively:
 python -m demo.natural_conversation.cli check-llm
 ```
 
-If you later start a local server yourself, probe it explicitly (loopback
-only; no remote URL is accepted):
+If a local loopback server is available, probe it explicitly (no remote URL is
+accepted):
 
 ```bash
 python -m demo.natural_conversation.cli check-llm \
-  --base-url http://127.0.0.1:11434/v1 --model <model-id>
+  --base-url http://127.0.0.1:11434/v1 --model qwen2.5:7b-instruct
 ```
 
-The demo intentionally pins `MEMO_RESPONDER=deterministic`. The application's
-existing `MEMO_RESPONDER=openai_compatible` path remains untouched and is
-covered by the normal test suite, including strict JSON validation, source-id
-validation, deterministic fallback, and sensitive-topic safeguards.
+To run the same disposable demo with that local model instead of the
+deterministic responder:
+
+```bash
+python -m demo.natural_conversation.cli run \
+  --llm-base-url http://127.0.0.1:11434/v1 \
+  --llm-model qwen2.5:7b-instruct
+```
+
+The URL must be loopback (`127.0.0.1`, `localhost`, or `::1`); a missing model
+id or a non-loopback URL is refused. The database remains the disposable demo
+SQLite file and the embedder remains deterministic.
 
 ## Database and embeddings
 
