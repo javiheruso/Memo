@@ -227,6 +227,8 @@ async def _probe_llm(base_url: str, model: str | None) -> int:
             ],
             "temperature": 0,
             "max_tokens": 32,
+            # Mirror the responder: require a JSON object from the server.
+            "response_format": {"type": "json_object"},
         }
         try:
             started = asyncio.get_running_loop().time()
