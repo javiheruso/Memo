@@ -13,6 +13,7 @@ import logging
 from app.core.config import get_settings
 from app.llm.base import Responder
 from app.llm.deterministic import DeterministicResponder
+from app.llm.factual_rewrite import FactualRewriteResponder
 from app.llm.interpreter import Interpreter, OpenAICompatibleInterpreter
 from app.llm.openai_compatible import OpenAICompatibleResponder
 
@@ -21,6 +22,8 @@ logger = logging.getLogger(__name__)
 RESPONDERS: dict[str, type[Responder]] = {
     "deterministic": DeterministicResponder,
     "openai_compatible": OpenAICompatibleResponder,
+    # Experimental style-only rewrite of simple verified answers.
+    "factual_rewrite": FactualRewriteResponder,
 }
 
 INTERPRETERS: dict[str, type[Interpreter]] = {
