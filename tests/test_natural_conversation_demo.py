@@ -194,6 +194,129 @@ async def test_sensitive_turn_has_no_sources_and_no_high_memory_narrative(
     assert high_memory.narrative not in body["answer"]
 
 
+async def test_generic_hospital_narrative_does_not_request_personal_topic(
+    app_client: AsyncClient,
+    natural_demo: NaturalDemoUniverse,
+) -> None:
+    response = await app_client.post(
+        API, json={"message": "Rosa estuvo en el hospital"}
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+
+    assert body["intent"] == "general_chat"
+    assert body["sources"] == []
+    assert body["gap"] is None
+    assert "No quiero inventar detalles" in body["answer"]
+    assert "Antonio" not in body["answer"]
+    assert "muerte" not in body["answer"].lower()
+    assert "despedida" not in body["answer"].lower()
+    assert "hospital" not in body["answer"].lower()
+
+
+async def test_person_hospital_narrative_still_applies_personal_topic_blocking(
+    app_client: AsyncClient,
+    natural_demo: NaturalDemoUniverse,
+) -> None:
+    response = await app_client.post(
+        API, json={"message": "Antonio estuvo en el hospital"}
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+
+    assert body["intent"] == "general_chat"
+    assert body["sources"] == []
+    assert body["gap"] is None
+    assert "la muerte de Antonio" in body["answer"]
+    assert "No quiero inventar detalles" in body["answer"]
+    assert "hospital" not in body["answer"].lower()
+    assert "despedida" not in body["answer"].lower()
+
+
+async def test_explicit_configured_topic_still_applies_blocking(
+    app_client: AsyncClient,
+    natural_demo: NaturalDemoUniverse,
+) -> None:
+    response = await app_client.post(
+        API, json={"message": "Quiero hablar de la muerte de Antonio"}
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+
+    assert body["sources"] == []
+    assert body["gap"] is None
+    assert "la muerte de Antonio" in body["answer"]
+    assert "No quiero inventar detalles" in body["answer"]
+
+
+async def test_pronoun_sensitive_reference_without_context_reveals_nothing(
+    app_client: AsyncClient,
+    natural_demo: NaturalDemoUniverse,
+) -> None:
+    response = await app_client.post(API, json={"message": "¿Y él ya no está?"})
+    assert response.status_code == 200, response.text
+    body = response.json()
+
+    assert body["intent"] == "general_chat"
+    assert body["sources"] == []
+    assert body["gap"] is None
+    assert "Antonio" not in body["answer"]
+    assert "muerte" not in body["answer"].lower()
+    assert "despedida" not in body["answer"].lower()
+    assert "hospital" not in body["answer"].lower()
+
+
+async def test_pronoun_sensitive_reference_after_verified_person_reveals_nothing(
+    app_client: AsyncClient,
+    natural_demo: NaturalDemoUniverse,
+) -> None:
+    first = await app_client.post(API, json={"message": "¿Quién era Antonio?"})
+    assert first.status_code == 200, first.text
+    conversation_id = first.json()["conversation_id"]
+
+    response = await app_client.post(
+        API,
+        json={
+            "message": "¿Y él ya no está?",
+            "conversation_id": conversation_id,
+        },
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+
+    assert body["intent"] == "general_chat"
+    assert body["sources"] == []
+    assert body["gap"] is None
+    assert "muerte" not in body["answer"].lower()
+    assert "despedida" not in body["answer"].lower()
+    assert "hospital" not in body["answer"].lower()
+
+
+async def test_topic_switch_after_generic_sensitive_turn_does_not_leak_label(
+    app_client: AsyncClient,
+    natural_demo: NaturalDemoUniverse,
+) -> None:
+    first = await app_client.post(
+        API, json={"message": "Rosa estuvo en el hospital"}
+    )
+    assert first.status_code == 200, first.text
+
+    response = await app_client.post(
+        API,
+        json={
+            "message": "Cambiando de tema, háblame de la playa",
+            "conversation_id": first.json()["conversation_id"],
+        },
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+
+    assert body["sources"] == []
+    assert "Antonio" not in body["answer"]
+    assert "muerte" not in body["answer"].lower()
+    assert "despedida" not in body["answer"].lower()
+
+
 async def test_unknown_person_creates_gap_and_returns_no_sources(
     app_client: AsyncClient,
 ) -> None:
