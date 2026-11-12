@@ -1,0 +1,22 @@
+{
+  "fixture_version": 1,
+  "fictional": true,
+  "profile_id": "exp-carmen-fictional",
+  "display_name": "Carmen",
+  "sensitive_topics": [
+    {
+      "topic": "la muerte de Antonio",
+      "handling": "do_not_initiate"
+    },
+    {
+      "topic": "el hospital",
+      "handling": "do_not_initiate"
+    },
+    {
+      "topic": "la separación de María",
+      "handling": "do_not_initiate"
+    }
+  ],
+  "positive_topics": ["la costura", "el huerto", "la playa"],
+  "note": "Fictional profile used only to exercise the existing sensitive-topic policy. It is not a production profile."
+}

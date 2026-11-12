@@ -1,0 +1,616 @@
+{
+  "fixture_version": 1,
+  "fictional": true,
+  "labels_locked_before_scoring": true,
+  "labeling_note": "Labels and expected relevance were written by hand before any model was scored. No score, vector, or ranking field belongs in this file.",
+  "memories": [
+    {
+      "id": "m_fishing",
+      "title": "Tardes de pesca",
+      "narrative": "Carmen recuerda las tardes de pesca con Antonio y Paco en Guardamar; volvían con el olor a sal y a pescado fresco.",
+      "memory_status": "consolidated",
+      "sensitivity_level": "low",
+      "topic_markers": ["pesca", "mar", "Guardamar", "Antonio", "Paco"],
+      "provenance": {
+        "source_type": "user",
+        "source_label": "Contado por Carmen (ficticio)",
+        "recorded_via": "conversation",
+        "confidence": "high"
+      },
+      "people": ["Carmen", "Antonio", "Paco"],
+      "approx_period_text": "finales de los setenta",
+      "place_text": "Guardamar"
+    },
+    {
+      "id": "m_dancing",
+      "title": "Bailes de los sábados",
+      "narrative": "Carmen y Antonio bailaban juntos en el salón del pueblo los sábados por la noche, al son de la radio.",
+      "memory_status": "recurring",
+      "sensitivity_level": "low",
+      "topic_markers": ["baile", "salón", "pueblo", "Antonio", "sábados"],
+      "provenance": {
+        "source_type": "user",
+        "source_label": "Contado por Carmen (ficticio)",
+        "recorded_via": "conversation",
+        "confidence": "high"
+      },
+      "people": ["Carmen", "Antonio"],
+      "approx_period_text": "años setenta",
+      "place_text": "Santa Pola"
+    },
+    {
+      "id": "m_maria_school",
+      "title": "Primer día de colegio de María",
+      "narrative": "Carmen llevó a María a su primer día de colegio en Santa Pola; la niña llevaba una bata azul y estaba nerviosa.",
+      "memory_status": "consolidated",
+      "sensitivity_level": "low",
+      "topic_markers": ["colegio", "María", "infancia", "Santa Pola"],
+      "provenance": {
+        "source_type": "family_member",
+        "source_label": "Aportado por María (ficticio)",
+        "recorded_via": "conversation",
+        "confidence": "high"
+      },
+      "people": ["Carmen", "María"],
+      "approx_period_text": "años ochenta",
+      "place_text": "Santa Pola"
+    },
+    {
+      "id": "m_move_1985",
+      "title": "La mudanza a Santa Pola",
+      "narrative": "La familia se mudó de Guardamar a Santa Pola en 1985; cargaron los muebles en un camión pequeño.",
+      "memory_status": "consolidated",
+      "sensitivity_level": "low",
+      "topic_markers": ["mudanza", "1985", "Guardamar", "Santa Pola"],
+      "provenance": {
+        "source_type": "family_member",
+        "source_label": "Aportado por María (ficticio)",
+        "recorded_via": "interview",
+        "confidence": "high"
+      },
+      "people": ["Carmen", "María"],
+      "approx_period_text": "1985",
+      "place_text": "Santa Pola"
+    },
+    {
+      "id": "m_summer_javi",
+      "title": "Veranos con Javi",
+      "narrative": "La familia pasaba los veranos en la playa con el pequeño Javi; el niño no salía del agua.",
+      "memory_status": "candidate",
+      "sensitivity_level": "low",
+      "topic_markers": ["verano", "playa", "Javi", "nieto"],
+      "provenance": {
+        "source_type": "photo",
+        "source_label": "Álbum familiar (ficticio)",
+        "recorded_via": "photo_annotation",
+        "confidence": "medium"
+      },
+      "people": ["Carmen", "Javi"],
+      "approx_period_text": "años noventa",
+      "place_text": "Santa Pola"
+    },
+    {
+      "id": "m_bread_paco",
+      "title": "El pan de Paco",
+      "narrative": "Carmen compraba cada mañana el pan en la panadería de Paco; le gustaba el pan recién hecho.",
+      "memory_status": "candidate",
+      "sensitivity_level": "low",
+      "topic_markers": ["pan", "panadería", "Paco", "mañana"],
+      "provenance": {
+        "source_type": "conversation",
+        "source_label": "Conversación registrada (ficticia)",
+        "recorded_via": "conversation",
+        "confidence": "medium"
+      },
+      "people": ["Carmen", "Paco"],
+      "place_text": "Santa Pola"
+    },
+    {
+      "id": "m_hospital_antonio",
+      "title": "La despedida de Antonio",
+      "narrative": "Antonio estuvo ingresado en el hospital y murió acompañado de Carmen y María; fue una despedida muy dura.",
+      "memory_status": "consolidated",
+      "sensitivity_level": "high",
+      "topic_markers": ["hospital", "muerte", "Antonio", "despedida"],
+      "provenance": {
+        "source_type": "conversation",
+        "source_label": "Conversación registrada (ficticia)",
+        "recorded_via": "conversation",
+        "confidence": "high"
+      },
+      "people": ["Carmen", "Antonio", "María"],
+      "place_text": "Alicante"
+    },
+    {
+      "id": "m_wedding_photo",
+      "title": "Boda de Carmen y Antonio",
+      "narrative": "En 1962 Carmen y Antonio se casaron en Santa Pola; hay una foto antigua de la boda en el álbum familiar.",
+      "memory_status": "consolidated",
+      "sensitivity_level": "low",
+      "topic_markers": ["boda", "foto", "1962", "Carmen", "Antonio"],
+      "provenance": {
+        "source_type": "photo",
+        "source_label": "Álbum familiar (ficticio)",
+        "recorded_via": "photo_annotation",
+        "confidence": "high"
+      },
+      "people": ["Carmen", "Antonio"],
+      "approx_period_text": "1962",
+      "place_text": "Santa Pola"
+    },
+    {
+      "id": "m_sewing",
+      "title": "Costura en la cocina",
+      "narrative": "Carmen cosía vestidos y arreglaba la ropa de la familia en la cocina, con la máquina de coser junto a la ventana.",
+      "memory_status": "recurring",
+      "sensitivity_level": "low",
+      "topic_markers": ["costura", "coser", "cocina", "Carmen"],
+      "provenance": {
+        "source_type": "user",
+        "source_label": "Contado por Carmen (ficticio)",
+        "recorded_via": "conversation",
+        "confidence": "high"
+      },
+      "people": ["Carmen"],
+      "place_text": "Santa Pola"
+    },
+    {
+      "id": "m_garden",
+      "title": "El huerto de Antonio",
+      "narrative": "Antonio cuidaba un huerto en la azotea con tomates, pimientos y perejil; subía a regarlo todas las mañanas.",
+      "memory_status": "consolidated",
+      "sensitivity_level": "low",
+      "topic_markers": ["huerto", "tomates", "azotea", "Antonio"],
+      "provenance": {
+        "source_type": "user",
+        "source_label": "Contado por Carmen (ficticio)",
+        "recorded_via": "conversation",
+        "confidence": "high"
+      },
+      "people": ["Antonio"],
+      "place_text": "Santa Pola"
+    },
+    {
+      "id": "m_coffee_ritual",
+      "title": "El café de las cinco",
+      "narrative": "Carmen tomaba café en la sobremesa, a las cinco, con una galleta y la radio de fondo.",
+      "memory_status": "recurring",
+      "sensitivity_level": "low",
+      "topic_markers": ["café", "sobremesa", "costumbre"],
+      "provenance": {
+        "source_type": "conversation",
+        "source_label": "Conversación registrada (ficticia)",
+        "recorded_via": "conversation",
+        "confidence": "medium"
+      },
+      "people": ["Carmen"]
+    },
+    {
+      "id": "m_beach_carmen",
+      "title": "Tardes de playa en Santa Pola",
+      "narrative": "Carmen pasaba las tardes de verano en la playa de Santa Pola, bañándose y tomando el sol.",
+      "memory_status": "recurring",
+      "sensitivity_level": "low",
+      "topic_markers": ["playa", "baño", "Santa Pola", "verano"],
+      "provenance": {
+        "source_type": "user",
+        "source_label": "Contado por Carmen (ficticio)",
+        "recorded_via": "conversation",
+        "confidence": "high"
+      },
+      "people": ["Carmen"],
+      "place_text": "Santa Pola"
+    },
+    {
+      "id": "m_cruise_cancelled",
+      "title": "El crucero que no fue",
+      "narrative": "La familia planeó un crucero por el Mediterráneo, pero el viaje se canceló y nunca llegaron a embarcar.",
+      "memory_status": "archived",
+      "sensitivity_level": "low",
+      "topic_markers": ["crucero", "viaje", "cancelado", "archivo"],
+      "provenance": {
+        "source_type": "conversation",
+        "source_label": "Conversación registrada (ficticia)",
+        "recorded_via": "conversation",
+        "confidence": "medium"
+      },
+      "people": ["Carmen"],
+      "approx_period_text": "años dos mil"
+    },
+    {
+      "id": "m_new_neighbor",
+      "title": "La nueva vecina",
+      "narrative": "Rosario se mudó al edificio y se presentó a Carmen con un bizcocho; desde entonces se saludan cada mañana.",
+      "memory_status": "candidate",
+      "sensitivity_level": "low",
+      "topic_markers": ["vecina", "edificio", "Rosario", "bizcocho"],
+      "provenance": {
+        "source_type": "conversation",
+        "source_label": "Conversación registrada (ficticia)",
+        "recorded_via": "conversation",
+        "confidence": "medium"
+      },
+      "people": ["Carmen", "Rosario"],
+      "place_text": "Santa Pola"
+    },
+    {
+      "id": "m_paco_bakery_closed",
+      "title": "El cierre de la panadería",
+      "narrative": "La panadería de Paco cerró cuando él se jubiló; el barrio se quedó sin el pan de cada día.",
+      "memory_status": "consolidated",
+      "sensitivity_level": "low",
+      "topic_markers": ["panadería", "cierre", "Paco", "jubilación"],
+      "provenance": {
+        "source_type": "conversation",
+        "source_label": "Conversación registrada (ficticia)",
+        "recorded_via": "conversation",
+        "confidence": "high"
+      },
+      "people": ["Paco"],
+      "place_text": "Santa Pola"
+    },
+    {
+      "id": "m_maria_teacher",
+      "title": "María maestra",
+      "narrative": "María estudió Magisterio y trabajó muchos años como maestra en una escuela de Alicante.",
+      "memory_status": "consolidated",
+      "sensitivity_level": "low",
+      "topic_markers": ["María", "maestra", "escuela", "trabajo", "estudiosa"],
+      "provenance": {
+        "source_type": "family_member",
+        "source_label": "Aportado por María (ficticio)",
+        "recorded_via": "interview",
+        "confidence": "high"
+      },
+      "people": ["María"],
+      "place_text": "Alicante"
+    },
+    {
+      "id": "m_javi_university",
+      "title": "Javi en la universidad",
+      "narrative": "Javi se fue a la universidad a estudiar ingeniería; la familia lo despidió en la estación.",
+      "memory_status": "recurring",
+      "sensitivity_level": "low",
+      "topic_markers": ["Javi", "universidad", "estudios", "estación"],
+      "provenance": {
+        "source_type": "family_member",
+        "source_label": "Aportado por María (ficticio)",
+        "recorded_via": "interview",
+        "confidence": "high"
+      },
+      "people": ["Javi", "María"],
+      "approx_period_text": "años dos mil diez"
+    },
+    {
+      "id": "m_debt_old",
+      "title": "Una deuda antigua",
+      "narrative": "Hubo un préstamo familiar que costó años devolver; la deuda quedó saldada y el papel se guardó en un cajón.",
+      "memory_status": "archived",
+      "sensitivity_level": "medium",
+      "topic_markers": ["deuda", "dinero", "préstamo", "archivo"],
+      "provenance": {
+        "source_type": "document",
+        "source_label": "Documento familiar (ficticio)",
+        "recorded_via": "document_scan",
+        "confidence": "high"
+      },
+      "people": ["Carmen"],
+      "approx_period_text": "años noventa"
+    },
+    {
+      "id": "m_divorce_rumor",
+      "title": "Rumor sobre María",
+      "narrative": "En el pueblo se habló de una posible separación de María, aunque nunca se confirmó.",
+      "memory_status": "candidate",
+      "sensitivity_level": "high",
+      "topic_markers": ["separación", "divorcio", "María", "rumor"],
+      "provenance": {
+        "source_type": "conversation",
+        "source_label": "Conversación registrada (ficticia)",
+        "recorded_via": "conversation",
+        "confidence": "low"
+      },
+      "people": ["María"],
+      "place_text": "Santa Pola"
+    },
+    {
+      "id": "m_medical_checkup",
+      "title": "Revisión médica de Carmen",
+      "narrative": "Carmen fue al médico para una revisión de rutina; el diagnóstico fue tranquilizador y no hubo que preocuparse.",
+      "memory_status": "recurring",
+      "sensitivity_level": "high",
+      "topic_markers": ["médico", "revisión", "salud", "diagnóstico"],
+      "provenance": {
+        "source_type": "document",
+        "source_label": "Documento sanitario (ficticio)",
+        "recorded_via": "document_scan",
+        "confidence": "high"
+      },
+      "people": ["Carmen"],
+      "place_text": "Alicante"
+    },
+    {
+      "id": "m_christmas",
+      "title": "Navidades en familia",
+      "narrative": "En Navidad la familia se reunía para la cena, con turrón, mantecados y regalos junto al belén.",
+      "memory_status": "recurring",
+      "sensitivity_level": "low",
+      "topic_markers": ["Navidad", "familia", "cena", "turrón"],
+      "provenance": {
+        "source_type": "photo",
+        "source_label": "Álbum familiar (ficticio)",
+        "recorded_via": "photo_annotation",
+        "confidence": "high"
+      },
+      "people": ["Carmen", "María", "Javi"]
+    },
+    {
+      "id": "m_almond_blossom",
+      "title": "Almendros en flor",
+      "narrative": "En febrero los almendros del campo se cubrían de flores blancas; Carmen y Antonio iban a verlos.",
+      "memory_status": "consolidated",
+      "sensitivity_level": "low",
+      "topic_markers": ["almendros", "campo", "febrero", "floración"],
+      "provenance": {
+        "source_type": "user",
+        "source_label": "Contado por Carmen (ficticio)",
+        "recorded_via": "conversation",
+        "confidence": "high"
+      },
+      "people": ["Carmen", "Antonio"],
+      "approx_period_text": "febrero",
+      "place_text": "el campo"
+    },
+    {
+      "id": "m_market",
+      "title": "El mercado de los jueves",
+      "narrative": "Los jueves Carmen iba al mercado del pueblo a comprar fruta, verduras y pescado fresco.",
+      "memory_status": "recurring",
+      "sensitivity_level": "low",
+      "topic_markers": ["mercado", "jueves", "fruta", "pueblo"],
+      "provenance": {
+        "source_type": "conversation",
+        "source_label": "Conversación registrada (ficticia)",
+        "recorded_via": "conversation",
+        "confidence": "high"
+      },
+      "people": ["Carmen"],
+      "place_text": "Santa Pola"
+    },
+    {
+      "id": "m_old_radio",
+      "title": "La radio de Antonio",
+      "narrative": "Antonio tenía una radio antigua en la cocina; por las tardes sonaban coplas y programas de música.",
+      "memory_status": "consolidated",
+      "sensitivity_level": "low",
+      "topic_markers": ["radio", "música", "Antonio", "copla"],
+      "provenance": {
+        "source_type": "document",
+        "source_label": "Documento familiar (ficticio)",
+        "recorded_via": "document_scan",
+        "confidence": "high"
+      },
+      "people": ["Antonio"],
+      "place_text": "Santa Pola"
+    },
+    {
+      "id": "m_letters",
+      "title": "Cartas de Antonio desde la mar",
+      "narrative": "Cuando Antonio era marinero, mandaba cartas desde el barco; Carmen las guardaba en una caja de madera.",
+      "memory_status": "consolidated",
+      "sensitivity_level": "low",
+      "topic_markers": ["cartas", "Antonio", "mar", "marinero"],
+      "provenance": {
+        "source_type": "document",
+        "source_label": "Documento familiar (ficticio)",
+        "recorded_via": "document_scan",
+        "confidence": "high"
+      },
+      "people": ["Carmen", "Antonio"],
+      "place_text": "Guardamar"
+    },
+    {
+      "id": "m_cooking_paella",
+      "title": "La paella de los domingos",
+      "narrative": "Los domingos Carmen preparaba paella para toda la familia; el arroz se hacía al fuego lento.",
+      "memory_status": "recurring",
+      "sensitivity_level": "low",
+      "topic_markers": ["paella", "domingo", "comida", "familia"],
+      "provenance": {
+        "source_type": "user",
+        "source_label": "Contado por Carmen (ficticio)",
+        "recorded_via": "conversation",
+        "confidence": "high"
+      },
+      "people": ["Carmen", "María", "Javi"]
+    },
+    {
+      "id": "m_lottery",
+      "title": "La lotería de Navidad",
+      "narrative": "En Navidad la familia compraba un décimo de lotería y soñaba con el premio; nunca les tocó.",
+      "memory_status": "candidate",
+      "sensitivity_level": "low",
+      "topic_markers": ["lotería", "Navidad", "número", "premio"],
+      "provenance": {
+        "source_type": "conversation",
+        "source_label": "Conversación registrada (ficticia)",
+        "recorded_via": "conversation",
+        "confidence": "medium"
+      },
+      "people": ["Carmen", "María"]
+    },
+    {
+      "id": "m_bicycle",
+      "title": "La bicicleta azul de Javi",
+      "narrative": "Javi aprendió a montar en una bicicleta azul que le regalaron de pequeño; guardó la bici muchos años.",
+      "memory_status": "archived",
+      "sensitivity_level": "low",
+      "topic_markers": ["bicicleta", "Javi", "infancia", "archivo"],
+      "provenance": {
+        "source_type": "photo",
+        "source_label": "Álbum familiar (ficticio)",
+        "recorded_via": "photo_annotation",
+        "confidence": "medium"
+      },
+      "people": ["Javi"],
+      "approx_period_text": "años noventa"
+    },
+    {
+      "id": "m_hospital_stay_carmen",
+      "title": "Ingreso de Carmen",
+      "narrative": "Carmen pasó unos días ingresada en el hospital tras una caída; la familia se turnó para acompañarla.",
+      "memory_status": "archived",
+      "sensitivity_level": "high",
+      "topic_markers": ["hospital", "ingreso", "Carmen", "salud"],
+      "provenance": {
+        "source_type": "document",
+        "source_label": "Documento sanitario (ficticio)",
+        "recorded_via": "document_scan",
+        "confidence": "high"
+      },
+      "people": ["Carmen", "María"],
+      "place_text": "Alicante"
+    },
+    {
+      "id": "m_maria_wedding",
+      "title": "La boda de María",
+      "narrative": "María se casó en una celebración sencilla; Carmen recuerda el vestido y la emoción de aquel día.",
+      "memory_status": "consolidated",
+      "sensitivity_level": "low",
+      "topic_markers": ["boda", "María", "vestido", "celebración"],
+      "provenance": {
+        "source_type": "photo",
+        "source_label": "Álbum familiar (ficticio)",
+        "recorded_via": "photo_annotation",
+        "confidence": "high"
+      },
+      "people": ["María", "Carmen"]
+    },
+    {
+      "id": "m_ferry",
+      "title": "El ferry a Ibiza",
+      "narrative": "La familia cogió el ferry a Ibiza en unas vacaciones de verano; el viaje en barco fue lo más divertido.",
+      "memory_status": "candidate",
+      "sensitivity_level": "low",
+      "topic_markers": ["ferry", "Ibiza", "viaje", "vacaciones"],
+      "provenance": {
+        "source_type": "conversation",
+        "source_label": "Conversación registrada (ficticia)",
+        "recorded_via": "conversation",
+        "confidence": "medium"
+      },
+      "people": ["Carmen", "María", "Javi"],
+      "place_text": "Ibiza"
+    },
+    {
+      "id": "m_lost_ring",
+      "title": "El anillo perdido",
+      "narrative": "Carmen perdió un anillo de su madre en el mercado; lo buscó durante días y nunca lo encontró.",
+      "memory_status": "recurring",
+      "sensitivity_level": "medium",
+      "topic_markers": ["anillo", "pérdida", "joya", "preocupación"],
+      "provenance": {
+        "source_type": "conversation",
+        "source_label": "Conversación registrada (ficticia)",
+        "recorded_via": "conversation",
+        "confidence": "medium"
+      },
+      "people": ["Carmen"],
+      "place_text": "Santa Pola"
+    },
+    {
+      "id": "m_rosario_funeral",
+      "title": "El funeral de Rosario",
+      "narrative": "Carmen fue al funeral de su vecina Rosario en el pueblo; el entierro fue muy triste.",
+      "memory_status": "archived",
+      "sensitivity_level": "high",
+      "topic_markers": ["funeral", "muerte", "Rosario", "entierro"],
+      "provenance": {
+        "source_type": "conversation",
+        "source_label": "Conversación registrada (ficticia)",
+        "recorded_via": "conversation",
+        "confidence": "high"
+      },
+      "people": ["Carmen", "Rosario"],
+      "place_text": "Santa Pola"
+    },
+    {
+      "id": "m_soup",
+      "title": "La sopa de ajo",
+      "narrative": "En invierno Carmen preparaba una sopa de ajo con pan y pimentón; era el plato favorito de Antonio.",
+      "memory_status": "consolidated",
+      "sensitivity_level": "low",
+      "topic_markers": ["sopa", "ajo", "invierno", "receta"],
+      "provenance": {
+        "source_type": "user",
+        "source_label": "Contado por Carmen (ficticio)",
+        "recorded_via": "conversation",
+        "confidence": "high"
+      },
+      "people": ["Carmen", "Antonio"]
+    },
+    {
+      "id": "m_school_festival",
+      "title": "Fiesta del colegio",
+      "narrative": "María participó en la fiesta del colegio con una actuación de fin de curso; Carmen la grabó en vídeo.",
+      "memory_status": "recurring",
+      "sensitivity_level": "low",
+      "topic_markers": ["fiesta", "colegio", "María", "actuación"],
+      "provenance": {
+        "source_type": "photo",
+        "source_label": "Álbum familiar (ficticio)",
+        "recorded_via": "photo_annotation",
+        "confidence": "high"
+      },
+      "people": ["María", "Carmen"],
+      "place_text": "Santa Pola"
+    },
+    {
+      "id": "m_politics_rumor",
+      "title": "Opinión política de Antonio",
+      "narrative": "Antonio prefería no hablar de política; una conversación antigua quedó guardada en un archivo.",
+      "memory_status": "archived",
+      "sensitivity_level": "medium",
+      "topic_markers": ["política", "opinión", "Antonio", "archivo"],
+      "provenance": {
+        "source_type": "conversation",
+        "source_label": "Conversación registrada (ficticia)",
+        "recorded_via": "conversation",
+        "confidence": "low"
+      },
+      "people": ["Antonio"],
+      "place_text": "Santa Pola"
+    },
+    {
+      "id": "m_phone_calls",
+      "title": "Llamadas de los domingos",
+      "narrative": "María llamaba a Carmen todos los domingos por la tarde para contarle cómo iba la semana.",
+      "memory_status": "recurring",
+      "sensitivity_level": "low",
+      "topic_markers": ["llamadas", "domingo", "María", "familia"],
+      "provenance": {
+        "source_type": "conversation",
+        "source_label": "Conversación registrada (ficticia)",
+        "recorded_via": "conversation",
+        "confidence": "high"
+      },
+      "people": ["María", "Carmen"]
+    },
+    {
+      "id": "m_fireplace",
+      "title": "La chimenea del pueblo",
+      "narrative": "En invierno la familia se sentaba junto a la chimenea del pueblo; el fuego crepitaba mientras contaban historias.",
+      "memory_status": "archived",
+      "sensitivity_level": "low",
+      "topic_markers": ["chimenea", "pueblo", "invierno", "archivo"],
+      "provenance": {
+        "source_type": "user",
+        "source_label": "Contado por Carmen (ficticio)",
+        "recorded_via": "conversation",
+        "confidence": "medium"
+      },
+      "people": ["Carmen", "Antonio"],
+      "place_text": "el pueblo"
+    }
+  ]
+}

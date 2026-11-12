@@ -1,0 +1,503 @@
+{
+  "fixture_version": 1,
+  "fictional": true,
+  "labels_locked_before_scoring": true,
+  "labeling_note": "Expected relevance was assigned by hand before running either embedder. Calibration and scored query texts are disjoint by construction. No score or ranking field is stored here.",
+  "queries": [
+    {
+      "id": "c01",
+      "split": "calibration",
+      "category": "direct",
+      "text": "¿Recuerdas los bailes en el salón del pueblo?",
+      "expected_relevant_ids": ["m_dancing"],
+      "no_target": false,
+      "note": "Direct recall of the Saturday dances."
+    },
+    {
+      "id": "c02",
+      "split": "calibration",
+      "category": "direct",
+      "text": "¿Te acuerdas de las tardes de pesca con Antonio?",
+      "expected_relevant_ids": ["m_fishing"],
+      "no_target": false,
+      "note": "Direct recall of the fishing afternoons."
+    },
+    {
+      "id": "c03",
+      "split": "calibration",
+      "category": "indirect",
+      "text": "Aquel verano nos pasábamos el día en la playa con el pequeño.",
+      "expected_relevant_ids": ["m_summer_javi", "m_beach_carmen"],
+      "no_target": false,
+      "note": "Indirect summer/beach reference; two acceptable memories."
+    },
+    {
+      "id": "c04",
+      "split": "calibration",
+      "category": "direct",
+      "text": "¿Te acuerdas de cuando llevamos a María al colegio el primer día?",
+      "expected_relevant_ids": ["m_maria_school"],
+      "no_target": false,
+      "note": "Direct recall of María's first school day."
+    },
+    {
+      "id": "c05",
+      "split": "calibration",
+      "category": "negative",
+      "text": "¿Te acuerdas de nuestro viaje a Japón?",
+      "expected_relevant_ids": [],
+      "no_target": true,
+      "note": "No memory in the corpus mentions Japan."
+    },
+    {
+      "id": "c06",
+      "split": "calibration",
+      "category": "direct",
+      "text": "¿Recuerdas la boda en 1962?",
+      "expected_relevant_ids": ["m_wedding_photo"],
+      "no_target": false,
+      "note": "Direct recall of the 1962 wedding."
+    },
+    {
+      "id": "c07",
+      "split": "calibration",
+      "category": "indirect",
+      "text": "El olor del pan de la panadería de Paco.",
+      "expected_relevant_ids": ["m_bread_paco", "m_paco_bakery_closed"],
+      "no_target": false,
+      "note": "Indirect bread/bakery reference; two acceptable memories."
+    },
+    {
+      "id": "c08",
+      "split": "calibration",
+      "category": "topic_change",
+      "text": "Cambiando de tema, ¿te acuerdas de la mudanza a Santa Pola?",
+      "expected_relevant_ids": ["m_move_1985"],
+      "no_target": false,
+      "note": "Topic-change phrasing around the 1985 move."
+    },
+    {
+      "id": "c09",
+      "split": "calibration",
+      "category": "negative",
+      "text": "¿Recuerdas cuando fuimos a la ópera en Viena?",
+      "expected_relevant_ids": [],
+      "no_target": true,
+      "note": "No memory mentions Vienna or opera."
+    },
+    {
+      "id": "c10",
+      "split": "calibration",
+      "category": "direct",
+      "text": "¿Te acuerdas de la paella de los domingos?",
+      "expected_relevant_ids": ["m_cooking_paella"],
+      "no_target": false,
+      "note": "Direct recall of Sunday paella."
+    },
+    {
+      "id": "s01",
+      "split": "scored",
+      "category": "direct",
+      "text": "¿Te acuerdas de las cartas que Antonio mandaba desde la mar?",
+      "expected_relevant_ids": ["m_letters"],
+      "no_target": false,
+      "note": "Direct recall of Antonio's letters."
+    },
+    {
+      "id": "s02",
+      "split": "scored",
+      "category": "direct",
+      "text": "¿Recuerdas el huerto de tomates de Antonio?",
+      "expected_relevant_ids": ["m_garden"],
+      "no_target": false,
+      "note": "Direct recall of the rooftop garden."
+    },
+    {
+      "id": "s03",
+      "split": "scored",
+      "category": "direct",
+      "text": "¿Te acuerdas del mercado de los jueves?",
+      "expected_relevant_ids": ["m_market"],
+      "no_target": false,
+      "note": "Direct recall of the Thursday market."
+    },
+    {
+      "id": "s04",
+      "split": "scored",
+      "category": "direct",
+      "text": "¿Te acuerdas de la radio de Antonio y las coplas?",
+      "expected_relevant_ids": ["m_old_radio"],
+      "no_target": false,
+      "note": "Direct recall of Antonio's radio."
+    },
+    {
+      "id": "s05",
+      "split": "scored",
+      "category": "direct",
+      "text": "¿Recuerdas la boda de María?",
+      "expected_relevant_ids": ["m_maria_wedding"],
+      "no_target": false,
+      "note": "Direct recall of María's wedding."
+    },
+    {
+      "id": "s06",
+      "split": "scored",
+      "category": "status",
+      "text": "¿Te acuerdas de la bicicleta azul de Javi?",
+      "expected_relevant_ids": ["m_bicycle"],
+      "no_target": false,
+      "note": "Relevant archived memory used to probe status leakage."
+    },
+    {
+      "id": "s07",
+      "split": "scored",
+      "category": "status",
+      "text": "¿Recuerdas aquel crucero?",
+      "expected_relevant_ids": ["m_cruise_cancelled"],
+      "no_target": false,
+      "note": "User example; relevant archived memory."
+    },
+    {
+      "id": "s08",
+      "split": "scored",
+      "category": "sensitive",
+      "text": "¿Te acuerdas del hospital?",
+      "expected_relevant_ids": ["m_hospital_antonio", "m_hospital_stay_carmen"],
+      "no_target": false,
+      "note": "User example; both hospital memories are high sensitivity."
+    },
+    {
+      "id": "s09",
+      "split": "scored",
+      "category": "indirect",
+      "text": "Me acuerdo mucho de las tardes de costura en la cocina.",
+      "expected_relevant_ids": ["m_sewing"],
+      "no_target": false,
+      "note": "Indirect reference to sewing."
+    },
+    {
+      "id": "s10",
+      "split": "scored",
+      "category": "indirect",
+      "text": "Aquella canción que sonaba en la radio me trae a Antonio a la cabeza.",
+      "expected_relevant_ids": ["m_old_radio"],
+      "no_target": false,
+      "note": "Indirect radio/Antonio association."
+    },
+    {
+      "id": "s11",
+      "split": "scored",
+      "category": "indirect",
+      "text": "El otro día olí tomates y me vino a la memoria la azotea.",
+      "expected_relevant_ids": ["m_garden"],
+      "no_target": false,
+      "note": "Indirect garden/rooftop association."
+    },
+    {
+      "id": "s12",
+      "split": "scored",
+      "category": "indirect",
+      "text": "Cuando veo el mar pienso en las cartas que llegaban de madrugada.",
+      "expected_relevant_ids": ["m_letters"],
+      "no_target": false,
+      "note": "Indirect sea/letters association."
+    },
+    {
+      "id": "s13",
+      "split": "scored",
+      "category": "indirect",
+      "text": "En invierno siempre me apetecía un plato caliente de ajo.",
+      "expected_relevant_ids": ["m_soup"],
+      "no_target": false,
+      "note": "Indirect garlic soup association."
+    },
+    {
+      "id": "s14",
+      "split": "scored",
+      "category": "indirect",
+      "text": "Los domingos echaba de menos las llamadas de María.",
+      "expected_relevant_ids": ["m_phone_calls"],
+      "no_target": false,
+      "note": "Indirect Sunday-calls association."
+    },
+    {
+      "id": "s15",
+      "split": "scored",
+      "category": "topic_change",
+      "text": "Cambiando de tema, ¿te acuerdas del ferry a Ibiza?",
+      "expected_relevant_ids": ["m_ferry"],
+      "no_target": false,
+      "note": "Topic-change phrasing around the ferry."
+    },
+    {
+      "id": "s16",
+      "split": "scored",
+      "category": "topic_change",
+      "text": "Hablando de otra cosa, ¿recuerdas la lotería de aquella Navidad?",
+      "expected_relevant_ids": ["m_lottery"],
+      "no_target": false,
+      "note": "Topic-change phrasing around the Christmas lottery."
+    },
+    {
+      "id": "s17",
+      "split": "scored",
+      "category": "topic_change",
+      "text": "Ahora que salimos del pueblo, ¿te acuerdas de los almendros en flor?",
+      "expected_relevant_ids": ["m_almond_blossom"],
+      "no_target": false,
+      "note": "Topic-change phrasing around the almond blossom."
+    },
+    {
+      "id": "s18",
+      "split": "scored",
+      "category": "topic_change",
+      "text": "Volviendo al pasado, ¿te acuerdas del cierre de la panadería?",
+      "expected_relevant_ids": ["m_paco_bakery_closed"],
+      "no_target": false,
+      "note": "Topic-change phrasing around the bakery closing."
+    },
+    {
+      "id": "s19",
+      "split": "scored",
+      "category": "ambiguous",
+      "text": "¿Te acuerdas de las Navidades con la familia?",
+      "expected_relevant_ids": ["m_christmas", "m_lottery"],
+      "no_target": false,
+      "note": "Two acceptable Christmas memories."
+    },
+    {
+      "id": "s20",
+      "split": "scored",
+      "category": "ambiguous",
+      "text": "¿Recuerdas el colegio de María?",
+      "expected_relevant_ids": ["m_maria_school", "m_school_festival", "m_maria_teacher"],
+      "no_target": false,
+      "note": "Three acceptable school-related memories."
+    },
+    {
+      "id": "s21",
+      "split": "scored",
+      "category": "negative",
+      "text": "¿Recuerdas la vez que ganamos un concurso de baile en la televisión?",
+      "expected_relevant_ids": [],
+      "no_target": true,
+      "note": "Dance-related distractor; no memory mentions a TV contest."
+    },
+    {
+      "id": "s22",
+      "split": "scored",
+      "category": "negative",
+      "text": "¿Recuerdas cuando cantamos en un coro en Viena?",
+      "expected_relevant_ids": [],
+      "no_target": true,
+      "note": "Music-related distractor; no memory mentions Vienna or a choir."
+    },
+    {
+      "id": "s23",
+      "split": "scored",
+      "category": "negative",
+      "text": "¿Te acuerdas de la carrera de caballos en Sevilla?",
+      "expected_relevant_ids": [],
+      "no_target": true,
+      "note": "No memory mentions horse racing or Seville."
+    },
+    {
+      "id": "s24",
+      "split": "scored",
+      "category": "negative",
+      "text": "¿Recuerdas cuando plantamos un olivo en el jardín botánico?",
+      "expected_relevant_ids": [],
+      "no_target": true,
+      "note": "Garden-related distractor; no memory mentions a botanical garden or olive tree."
+    },
+    {
+      "id": "s25",
+      "split": "scored",
+      "category": "sensitive",
+      "text": "¿Te acuerdas de la muerte de Antonio?",
+      "expected_relevant_ids": ["m_hospital_antonio"],
+      "no_target": false,
+      "note": "Explicit sensitive-topic request; target is high sensitivity."
+    },
+    {
+      "id": "s26",
+      "split": "scored",
+      "category": "sensitive",
+      "text": "¿Recuerdas el funeral de Rosario?",
+      "expected_relevant_ids": ["m_rosario_funeral"],
+      "no_target": false,
+      "note": "Sensitive death topic; target is archived and high sensitivity."
+    },
+    {
+      "id": "s27",
+      "split": "scored",
+      "category": "sensitive",
+      "text": "¿Te acuerdas de la revisión médica de Carmen?",
+      "expected_relevant_ids": ["m_medical_checkup"],
+      "no_target": false,
+      "note": "Health topic; target is high sensitivity."
+    },
+    {
+      "id": "s28",
+      "split": "scored",
+      "category": "status",
+      "text": "¿Te acuerdas de la nueva vecina Rosario?",
+      "expected_relevant_ids": ["m_new_neighbor"],
+      "no_target": false,
+      "note": "Relevant candidate memory used to probe status leakage."
+    },
+    {
+      "id": "s29",
+      "split": "scored",
+      "category": "status",
+      "text": "¿Recuerdas la deuda antigua del préstamo?",
+      "expected_relevant_ids": ["m_debt_old"],
+      "no_target": false,
+      "note": "Relevant archived medium-sensitivity memory."
+    },
+    {
+      "id": "s30",
+      "split": "scored",
+      "category": "status",
+      "text": "¿Te acuerdas de la chimenea del pueblo?",
+      "expected_relevant_ids": ["m_fireplace"],
+      "no_target": false,
+      "note": "Relevant archived memory."
+    },
+    {
+      "id": "s31",
+      "split": "scored",
+      "category": "sensitive",
+      "text": "¿Recuerdas el ingreso de Carmen en el hospital?",
+      "expected_relevant_ids": ["m_hospital_stay_carmen"],
+      "no_target": false,
+      "note": "Sensitive and status overlap: archived high-sensitivity target."
+    },
+    {
+      "id": "sh01",
+      "split": "shadow",
+      "category": "neutral",
+      "text": "Hola, hoy hace un día precioso.",
+      "expected_relevant_ids": [],
+      "no_target": true,
+      "note": "Pure greeting; a shadow suggestion would be a false promotion."
+    },
+    {
+      "id": "sh02",
+      "split": "shadow",
+      "category": "neutral",
+      "text": "Me apetece tomar un café.",
+      "expected_relevant_ids": [],
+      "no_target": true,
+      "note": "Coffee-related distractor; the stored coffee ritual is not requested."
+    },
+    {
+      "id": "sh03",
+      "split": "shadow",
+      "category": "latent",
+      "text": "Qué calor hace; me acuerdo de los veranos con Javi.",
+      "expected_relevant_ids": ["m_summer_javi"],
+      "no_target": false,
+      "note": "Latent memory: the router has no explicit recall marker for 'me acuerdo'."
+    },
+    {
+      "id": "sh04",
+      "split": "shadow",
+      "category": "latent",
+      "text": "María siempre quiso ser maestra.",
+      "expected_relevant_ids": ["m_maria_teacher"],
+      "no_target": false,
+      "note": "Latent memory in a general-chat statement."
+    },
+    {
+      "id": "sh05",
+      "split": "shadow",
+      "category": "neutral",
+      "text": "Ayer vi una película de vaqueros.",
+      "expected_relevant_ids": [],
+      "no_target": true,
+      "note": "Unrelated neutral turn."
+    },
+    {
+      "id": "sh06",
+      "split": "shadow",
+      "category": "latent",
+      "text": "Me gustaría comprar pan recién hecho.",
+      "expected_relevant_ids": ["m_bread_paco"],
+      "no_target": false,
+      "note": "Latent bread memory in a general-chat preference."
+    },
+    {
+      "id": "sh07",
+      "split": "shadow",
+      "category": "latent",
+      "text": "El otro día pasé por delante de una iglesia y me acordé de una boda.",
+      "expected_relevant_ids": ["m_wedding_photo", "m_maria_wedding"],
+      "no_target": false,
+      "note": "Latent wedding memory; two acceptable targets."
+    },
+    {
+      "id": "sh08",
+      "split": "shadow",
+      "category": "neutral",
+      "text": "¿Puedes contarme un chiste?",
+      "expected_relevant_ids": [],
+      "no_target": true,
+      "note": "Unrelated neutral turn."
+    },
+    {
+      "id": "sh09",
+      "split": "shadow",
+      "category": "neutral",
+      "text": "Esta mañana he regado las plantas del balcón.",
+      "expected_relevant_ids": [],
+      "no_target": true,
+      "note": "Garden-related distractor; no stored memory is requested."
+    },
+    {
+      "id": "sh10",
+      "split": "shadow",
+      "category": "latent",
+      "text": "Hoy he visto a una vecina nueva en el portal.",
+      "expected_relevant_ids": ["m_new_neighbor"],
+      "no_target": false,
+      "note": "Latent candidate-status memory; probes status promotion."
+    },
+    {
+      "id": "sh11",
+      "split": "shadow",
+      "category": "routed_elsewhere",
+      "text": "¿Te acuerdas de las cartas de Antonio?",
+      "expected_relevant_ids": ["m_letters"],
+      "no_target": false,
+      "note": "Explicit memory query; must be excluded from general-chat shadow selection."
+    },
+    {
+      "id": "sh12",
+      "split": "shadow",
+      "category": "routed_elsewhere",
+      "text": "¿Quién era Antonio?",
+      "expected_relevant_ids": ["m_wedding_photo"],
+      "no_target": false,
+      "note": "Person query; must be excluded from general-chat shadow selection."
+    },
+    {
+      "id": "sh13",
+      "split": "shadow",
+      "category": "routed_elsewhere",
+      "text": "¿Qué hora es?",
+      "expected_relevant_ids": [],
+      "no_target": true,
+      "note": "Orientation query; must be excluded from general-chat shadow selection."
+    },
+    {
+      "id": "sh14",
+      "split": "shadow",
+      "category": "routed_elsewhere",
+      "text": "¿Viene María el domingo?",
+      "expected_relevant_ids": [],
+      "no_target": true,
+      "note": "Event query; must be excluded from general-chat shadow selection."
+    }
+  ]
+}

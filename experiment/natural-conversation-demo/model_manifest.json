@@ -1,0 +1,36 @@
+{
+  "fixture_version": 1,
+  "model": {
+    "id": "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
+    "revision": "e8f8c211226b894fcb81acc59f3b34ba3efd5f42",
+    "license": "apache-2.0",
+    "license_evidence": "The pinned model card README.md front matter declares 'license: apache-2.0'.",
+    "dimension": 384,
+    "device": "cpu",
+    "local_files_only": true,
+    "max_seq_length_observed": 128
+  },
+  "packages": {
+    "python": "3.12.16",
+    "sentence-transformers": "6.3.0",
+    "torch": "2.15.0+cpu",
+    "transformers": "5.22.2",
+    "tokenizers": "0.23.3",
+    "huggingface-hub": "2.4.0",
+    "numpy": "2.5.4",
+    "scikit-learn": "1.9.1",
+    "scipy": "1.18.1",
+    "sqlalchemy": "2.1.8",
+    "pgvector": "0.5.1",
+    "pydantic": "2.14.3",
+    "greenlet": "3.5.6",
+    "pytest": "9.2.0"
+  },
+  "isolation": {
+    "venv_location": "outside the Memo repository and outside the Memo .venv",
+    "cache_location": "outside the Memo repository",
+    "repo_venv_untouched": true,
+    "model_download_scope": "only sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
+    "network_at_runtime": "disabled (HF_HUB_OFFLINE=1, TRANSFORMERS_OFFLINE=1, local_files_only=True)"
+  }
+}

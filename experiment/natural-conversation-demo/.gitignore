@@ -1,0 +1,9 @@
+# Generated experiment output: never commit reports, vectors, or caches.
+reports/
+vectors/
+*.npy
+*.npz
+*.pt
+*.safetensors
+__pycache__/
+.pytest_cache/
