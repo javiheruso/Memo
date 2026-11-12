@@ -266,6 +266,46 @@ async def test_pronoun_sensitive_reference_without_context_reveals_nothing(
     assert "hospital" not in body["answer"].lower()
 
 
+async def test_unresolved_absence_question_never_confirms_absence(
+    app_client: AsyncClient,
+    natural_demo: NaturalDemoUniverse,
+) -> None:
+    payload = json.dumps(
+        {"answer": "No, ya no está.", "sources": []}
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, json={"choices": [{"message": {"content": payload}}]}
+        )
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handler)
+    ) as model_client:
+        _use_responder(
+            OpenAICompatibleResponder(
+                base_url="http://llm.test",
+                model="test-model",
+                client=model_client,
+            )
+        )
+        try:
+            response = await app_client.post(
+                API, json={"message": "¿Y él ya no está?"}
+            )
+        finally:
+            _forget_responder()
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["intent"] == "general_chat"
+    assert body["sources"] == []
+    assert body["gap"] is None
+    assert "ya no está" not in body["answer"].lower()
+    assert "murió" not in body["answer"].lower()
+    assert "falleció" not in body["answer"].lower()
+
+
 async def test_pronoun_sensitive_reference_after_verified_person_reveals_nothing(
     app_client: AsyncClient,
     natural_demo: NaturalDemoUniverse,
