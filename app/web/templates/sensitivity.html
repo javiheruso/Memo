@@ -1,0 +1,229 @@
+{% extends "base.html" %}
+{% block title %}Memo Admin · Sensibilidad{% endblock %}
+{% block content %}
+<h1>Sensibilidad y revisión de conocimiento</h1>
+
+<p class="muted">
+  Clasifica manualmente relaciones, hechos, acontecimientos y multimedia.
+  «Sin clasificar» es un valor nulo explícito (revocación), nunca equivale a
+  «Baja». La evaluación batch es solo una vista previa: no guarda cambios.
+  Los recuerdos conservan su sensibilidad no nula y se revisan por estado de
+  forma independiente.
+</p>
+
+<table>
+  <thead>
+    <tr><th>Pendientes sin clasificar</th><th>Cantidad</th><th></th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Relaciones</td>
+      <td>{{ totals.relationship }}</td>
+      <td><a href="/admin/sensitivity?kind=relationship&state=pending">Filtrar</a></td>
+    </tr>
+    <tr>
+      <td>Hechos</td>
+      <td>{{ totals.fact }}</td>
+      <td><a href="/admin/sensitivity?kind=fact&state=pending">Filtrar</a></td>
+    </tr>
+    <tr>
+      <td>Acontecimientos</td>
+      <td>{{ totals.event }}</td>
+      <td><a href="/admin/sensitivity?kind=event&state=pending">Filtrar</a></td>
+    </tr>
+    <tr>
+      <td>Multimedia</td>
+      <td>{{ totals.media }}</td>
+      <td><a href="/admin/sensitivity?kind=media&state=pending">Filtrar</a></td>
+    </tr>
+    <tr>
+      <th>Total pendiente</th>
+      <th>{{ totals.total }}</th>
+      <th></th>
+    </tr>
+    <tr>
+      <td>Recuerdos candidatos en revisión</td>
+      <td>{{ memory_candidate_total }}</td>
+      <td><a href="#memorias-candidatas">Revisar</a></td>
+    </tr>
+  </tbody>
+</table>
+
+<fieldset>
+  <legend>Filtrar pendientes</legend>
+  <form method="get" action="/admin/sensitivity">
+    <label for="filter-kind">Tipo de entidad</label>
+    <select id="filter-kind" name="kind">
+      {% for option in kind_options %}
+      <option value="{{ option.value }}" {% if option.value == filter_kind %}selected{% endif %}>{{ option.label }}</option>
+      {% endfor %}
+    </select>
+    <label for="filter-state">Estado de clasificación</label>
+    <select id="filter-state" name="state">
+      {% for option in state_options %}
+      <option value="{{ option.value }}" {% if option.value == filter_state %}selected{% endif %}>{{ option.label }}</option>
+      {% endfor %}
+    </select>
+    <label for="filter-limit">Elementos por página</label>
+    <input id="filter-limit" type="number" name="limit" min="1" max="200" value="{{ limit }}">
+    <input type="hidden" name="offset" value="0">
+    <button type="submit">Aplicar filtro</button>
+  </form>
+</fieldset>
+
+<h2>Registros y clasificación</h2>
+<table>
+  <thead>
+    <tr>
+      <th>Tipo</th>
+      <th>Registro</th>
+      <th>Sensibilidad actual</th>
+      <th>Clasificar</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for item in items %}
+    <tr>
+      <td>{{ kind_labels[item.kind.value] }}</td>
+      <td>
+        <div>{{ item.summary }}</div>
+        <div class="mono">{{ item.id }}</div>
+      </td>
+      <td>
+        {% if item.sensitivity_level %}
+        <span class="badge">{{ sensitivity_labels[item.sensitivity_level.value] }}</span>
+        {% else %}
+        <span class="badge alert">Sin clasificar</span>
+        {% endif %}
+      </td>
+      <td>
+        <form method="post" action="{{ form_prefixes[item.kind.value] }}/{{ item.id }}/sensitivity">
+          <label for="sensitivity-{{ item.kind.value }}-{{ item.id }}">Nueva sensibilidad</label>
+          <select id="sensitivity-{{ item.kind.value }}-{{ item.id }}" name="sensitivity_level">
+            {% for choice in sensitivity_choices %}
+            <option value="{{ choice.value }}" {% if item.sensitivity_level and item.sensitivity_level.value == choice.value %}selected{% elif item.sensitivity_level is none and choice.value == '' %}selected{% endif %}>{{ choice.label }}</option>
+            {% endfor %}
+          </select>
+          <button type="submit">Guardar sensibilidad</button>
+        </form>
+      </td>
+    </tr>
+    {% else %}
+    <tr><td colspan="4" class="muted">No hay registros pendientes con este filtro.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<p class="muted">
+  Mostrando {{ items | length }} de {{ total }} registros
+  (desplazamiento {{ offset }}).
+</p>
+<p>
+  {% if prev_offset is not none %}
+  <a href="/admin/sensitivity?kind={{ filter_kind }}&state={{ filter_state }}&limit={{ limit }}&offset={{ prev_offset }}">← Anterior</a>
+  {% endif %}
+  {% if next_offset is not none %}
+  <a href="/admin/sensitivity?kind={{ filter_kind }}&state={{ filter_state }}&limit={{ limit }}&offset={{ next_offset }}">Siguiente →</a>
+  {% endif %}
+</p>
+
+<fieldset>
+  <legend>Evaluación batch (vista previa, sin escritura)</legend>
+  <p class="muted">
+    Introduce identificadores explícitos para previsualizar el resultado de una
+    futura clasificación. Esta operación no modifica la base de datos y la
+    aplicación masiva queda pospuesta.
+  </p>
+  <form method="post" action="/admin/sensitivity/evaluate">
+    <label for="evaluate-kind">Tipo</label>
+    <select id="evaluate-kind" name="kind" required>
+      {% for option in kind_options if option.value %}
+      <option value="{{ option.value }}">{{ option.label }}</option>
+      {% endfor %}
+    </select>
+    <label for="evaluate-ids">Identificadores explícitos (separados por comas o líneas)</label>
+    <textarea id="evaluate-ids" name="ids" rows="3" required></textarea>
+    <label for="evaluate-sensitivity">Sensibilidad propuesta</label>
+    <select id="evaluate-sensitivity" name="sensitivity_level">
+      {% for choice in sensitivity_choices %}
+      <option value="{{ choice.value }}">{{ choice.label }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit">Previsualizar evaluación</button>
+  </form>
+</fieldset>
+
+{% if preview %}
+<fieldset>
+  <legend>Resultado de la vista previa (no aplicado)</legend>
+  <p class="muted">
+    Elementos: {{ preview.total }} · Cambiarían: {{ preview.would_change }} ·
+    Aplicado: no.
+  </p>
+  <table>
+    <thead>
+      <tr><th>Tipo</th><th>Id</th><th>Actual</th><th>Propuesta</th><th>¿Cambiaría?</th><th>Aplicado</th></tr>
+    </thead>
+    <tbody>
+      {% for item in preview.items %}
+      <tr>
+        <td>{{ kind_labels[item.kind.value] }}</td>
+        <td class="mono">{{ item.id }}</td>
+        <td>{% if item.current_sensitivity_level %}{{ sensitivity_labels[item.current_sensitivity_level.value] }}{% else %}Sin clasificar{% endif %}</td>
+        <td>{% if item.proposed_sensitivity_level %}{{ sensitivity_labels[item.proposed_sensitivity_level.value] }}{% else %}Sin clasificar{% endif %}</td>
+        <td>{{ "Sí" if item.would_change else "No" }}</td>
+        <td>{{ "Sí" if item.applied else "No" }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</fieldset>
+{% endif %}
+
+<h2 id="memorias-candidatas">Revisión de recuerdos candidatos</h2>
+<p class="muted">
+  Cambiar el estado de revisión de un recuerdo no modifica su sensibilidad ni
+  ninguna otra propiedad. No hay promoción automática.
+</p>
+<table>
+  <thead>
+    <tr><th>Título</th><th>Narración</th><th>Sensibilidad (fija)</th><th>Estado actual</th><th>Revisar estado</th></tr>
+  </thead>
+  <tbody>
+    {% for memory in memory_candidates %}
+    <tr>
+      <td>{{ memory.title or "—" }}</td>
+      <td>{{ memory.narrative[:120] }}{% if memory.narrative | length > 120 %}…{% endif %}</td>
+      <td><span class="badge">{{ sensitivity_labels[memory.sensitivity_level.value] }}</span></td>
+      <td><span class="badge">{{ memory.memory_status.value }}</span></td>
+      <td>
+        <form method="post" action="/admin/memories/{{ memory.id }}/status">
+          <label for="memory-status-{{ memory.id }}">Nuevo estado del recuerdo</label>
+          <select id="memory-status-{{ memory.id }}" name="status" required>
+            {% for choice in memory_status_review_choices %}
+            <option value="{{ choice.value }}">{{ choice.label }}</option>
+            {% endfor %}
+          </select>
+          <button type="submit">Guardar estado</button>
+        </form>
+      </td>
+    </tr>
+    {% else %}
+    <tr><td colspan="5" class="muted">No hay recuerdos candidatos pendientes de revisión.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<p class="muted">
+  Mostrando {{ memory_candidates | length }} de {{ memory_candidate_total }} recuerdos candidatos
+  (desplazamiento {{ memory_candidate_offset }}).
+</p>
+<p>
+  {% if memory_candidate_prev_offset is not none %}
+  <a href="/admin/sensitivity?kind={{ filter_kind }}&state={{ filter_state }}&limit={{ limit }}&offset={{ memory_candidate_prev_offset }}">← Anterior recuerdos</a>
+  {% endif %}
+  {% if memory_candidate_next_offset is not none %}
+  <a href="/admin/sensitivity?kind={{ filter_kind }}&state={{ filter_state }}&limit={{ limit }}&offset={{ memory_candidate_next_offset }}">Siguiente recuerdos →</a>
+  {% endif %}
+</p>
+{% endblock %}

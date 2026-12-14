@@ -454,6 +454,30 @@ preserved, and no duplicate relationship row is created. The protected admin UI
 at `/admin/relationships` lists existing relationships and exposes the same
 status change as one deliberate action instead of a create form.
 
+Authenticated sensitivity administration (S4.2) reuses the existing strict
+`*SensitivityUpdate` schemas and `set_sensitivity_level` primitives:
+
+- `PATCH /relationships/{id}/sensitivity`, `/facts/{id}/sensitivity`,
+  `/events/{id}/sensitivity` and `/media/{id}/sensitivity` accept
+  `{"sensitivity_level": "low" | "medium" | "high" | null}`; omitted is `422`,
+  explicit `null` revokes to unclassified and unknown ids are `404`.
+- `GET /sensitivity/pending` lists only nullable entities with
+  `sensitivity_level IS NULL` (not memories) with `kind`, `limit`, `offset`,
+  deterministic order and per-kind `totals`.
+- `POST /sensitivity/evaluate` is a strict read-only batch preview for explicit
+  ids/kind/sensitivity; it returns `applied: false` and bulk application is
+  postponed.
+- `PATCH /memories/{id}/status` is the explicit human review transition for a
+  candidate memory; it changes only `memory_status` and preserves sensitivity.
+  No automatic promotion occurs.
+
+The `/admin/sensitivity` page exposes inline classification forms (with Spanish
+Baja/Media/Alta/Sin clasificar labels and explicit revocation), pending
+counters/filters/pagination, the read-only batch preview and the independent
+memory candidate review. It uses the same admin auth as the rest of the
+admin surface. See
+[`docs/admin-sensitivity-classification-s4-2.md`](docs/admin-sensitivity-classification-s4-2.md).
+
 ## Fictional onboarding-demo importer
 
 The onboarding demo JSON (`recursos/Memo_onboarding_demo.zip`) is local demo
@@ -573,6 +597,7 @@ the JSON admin API, so the existing guardrails are preserved. When
 | Claim-group queue | `/admin/claim-groups`, `/admin/claim-groups/{id}` | Review, resolve/ignore, merge duplicates, materialize to fact/memory |
 | Knowledge-gap queue | `/admin/knowledge-gaps`, `/admin/knowledge-gaps/{id}` | Review, resolve/ignore, materialize to fact/memory |
 | Entities | `/admin/sources`, `/admin/persons`, `/admin/media`, `/admin/facts`, `/admin/memories` | Minimal create + list; the persons page also sets/clears each person's primary media |
+| Sensitivity | `/admin/sensitivity` | Manual classification for relationships/facts/events/media, pending counters/filters/pagination, read-only batch preview and memory candidate status review |
 | Embeddings | `/admin/embeddings` | One-click memory embedding backfill (PostgreSQL/pgvector only) |
 
 Quick path:

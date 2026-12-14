@@ -15,6 +15,7 @@ from app.models import (
     Event,
     Fact,
     KnowledgeGap,
+    Media,
     Memory,
     OnboardingSession,
     Person,
@@ -36,6 +37,11 @@ from app.repositories.person import PersonRepository
 from app.repositories.profile import ConversationProfileRepository
 from app.repositories.relationship import RelationshipRepository
 from app.repositories.source import SourceRepository
+from app.schemas.admin_sensitivity import (
+    PendingSensitivityList,
+    SensitivityBatchEvaluateRequest,
+    SensitivityEvaluationPreview,
+)
 from app.schemas.claim import (
     ClaimGroupContradictionRead,
     ClaimGroupDetail,
@@ -45,16 +51,25 @@ from app.schemas.claim import (
     ClaimGroupResolve,
     ClaimRead,
 )
-from app.schemas.event import EventCreate, EventRead
-from app.schemas.fact import FactCreate, FactRead
+from app.schemas.event import (
+    EventCreate,
+    EventRead,
+    EventSensitivityUpdate,
+)
+from app.schemas.fact import FactCreate, FactRead, FactSensitivityUpdate
 from app.schemas.instance_identity import (
     InstanceIdentityBind,
     InstanceIdentityRead,
 )
 from app.schemas.knowledge_gap import KnowledgeGapRead, KnowledgeGapStatusUpdate
 from app.schemas.materialization import FactMaterializeRequest, MemoryMaterializeRequest
-from app.schemas.media import MediaCreate, MediaRead
-from app.schemas.memory import MemoryBackfillRead, MemoryCreate, MemoryRead
+from app.schemas.media import MediaCreate, MediaRead, MediaSensitivityUpdate
+from app.schemas.memory import (
+    MemoryBackfillRead,
+    MemoryCreate,
+    MemoryRead,
+    MemoryStatusUpdate,
+)
 from app.schemas.onboarding import (
     OnboardingConsentRequest,
     OnboardingDraft,
@@ -65,11 +80,18 @@ from app.schemas.profile import ConversationProfileCreate, ConversationProfileRe
 from app.schemas.relationship import (
     RelationshipCreate,
     RelationshipRead,
+    RelationshipSensitivityUpdate,
     RelationshipStatusUpdate,
 )
 from app.schemas.seed import SeedSummaryRead
 from app.schemas.source import SourceCreate, SourceRead
 from app.security import require_admin_api
+from app.services.admin_sensitivity import (
+    AdminSensitivityError,
+    AdminSensitivityService,
+    InvalidSensitivityKindError,
+    UnknownSensitivityEntityError,
+)
 from app.services.claim_group_merge import (
     ClaimGroupMergeError,
     ClaimGroupMergeService,
@@ -116,6 +138,14 @@ def _claim_group_merge_http_error(exc: ClaimGroupMergeError) -> HTTPException:
     if isinstance(exc, UnknownClaimGroupMergeError):
         return HTTPException(status_code=404, detail=str(exc))
     return HTTPException(status_code=409, detail=str(exc))
+
+
+def _admin_sensitivity_http_error(exc: AdminSensitivityError) -> HTTPException:
+    if isinstance(exc, InvalidSensitivityKindError):
+        return HTTPException(status_code=422, detail=exc.detail)
+    if isinstance(exc, UnknownSensitivityEntityError):
+        return HTTPException(status_code=404, detail=str(exc))
+    return HTTPException(status_code=400, detail=str(exc))
 
 
 def _onboarding_http_error(exc: OnboardingError) -> HTTPException:
@@ -397,6 +427,22 @@ async def update_relationship_status(
     return relationship
 
 
+@router.patch(
+    "/relationships/{relationship_id}/sensitivity", response_model=RelationshipRead
+)
+async def update_relationship_sensitivity(
+    db: DbSession,
+    relationship_id: uuid.UUID,
+    payload: RelationshipSensitivityUpdate,
+) -> Relationship:
+    relationship = await AdminSensitivityService(db).update_sensitivity(
+        "relationship", relationship_id, payload.sensitivity_level
+    )
+    if relationship is None:
+        raise HTTPException(status_code=404, detail="Relationship not found")
+    return relationship
+
+
 @router.post("/facts", response_model=FactRead, status_code=201)
 async def create_fact(db: DbSession, payload: FactCreate) -> Fact:
     return await FactRepository(db).create(payload)
@@ -407,6 +453,20 @@ async def list_facts(
     db: DbSession, limit: int = Query(default=100, ge=1, le=500)
 ) -> list[Fact]:
     return await FactRepository(db).list(limit=limit)
+
+
+@router.patch("/facts/{fact_id}/sensitivity", response_model=FactRead)
+async def update_fact_sensitivity(
+    db: DbSession,
+    fact_id: uuid.UUID,
+    payload: FactSensitivityUpdate,
+) -> Fact:
+    fact = await AdminSensitivityService(db).update_sensitivity(
+        "fact", fact_id, payload.sensitivity_level
+    )
+    if fact is None:
+        raise HTTPException(status_code=404, detail="Fact not found")
+    return fact
 
 
 @router.post("/memories", response_model=MemoryRead, status_code=201)
@@ -445,6 +505,17 @@ async def list_memories(
     return await MemoryRepository(db).list(limit=limit)
 
 
+@router.patch("/memories/{memory_id}/status", response_model=MemoryRead)
+async def update_memory_status(
+    db: DbSession, memory_id: uuid.UUID, payload: MemoryStatusUpdate
+) -> Memory:
+    """Explicit human review of a memory status; sensitivity is preserved."""
+    memory = await MemoryRepository(db).set_memory_status(memory_id, payload.status)
+    if memory is None:
+        raise HTTPException(status_code=404, detail="Memory not found")
+    return memory
+
+
 @router.post("/events", response_model=EventRead, status_code=201)
 async def create_event(db: DbSession, payload: EventCreate) -> Event:
     return await EventRepository(db).create(payload)
@@ -465,6 +536,20 @@ async def get_event(db: DbSession, event_id: uuid.UUID) -> Event:
     return event
 
 
+@router.patch("/events/{event_id}/sensitivity", response_model=EventRead)
+async def update_event_sensitivity(
+    db: DbSession,
+    event_id: uuid.UUID,
+    payload: EventSensitivityUpdate,
+) -> Event:
+    event = await AdminSensitivityService(db).update_sensitivity(
+        "event", event_id, payload.sensitivity_level
+    )
+    if event is None:
+        raise HTTPException(status_code=404, detail="Event not found")
+    return event
+
+
 @router.post("/media", response_model=MediaRead, status_code=201)
 async def create_media(db: DbSession, payload: MediaCreate):
     """Create a metadata-only media row. No upload, no image bytes.
@@ -478,6 +563,46 @@ async def create_media(db: DbSession, payload: MediaCreate):
 @router.get("/media", response_model=list[MediaRead])
 async def list_media(db: DbSession, limit: int = Query(default=100, ge=1, le=500)):
     return await MediaRepository(db).list(limit=limit)
+
+
+@router.patch("/media/{media_id}/sensitivity", response_model=MediaRead)
+async def update_media_sensitivity(
+    db: DbSession,
+    media_id: uuid.UUID,
+    payload: MediaSensitivityUpdate,
+) -> Media:
+    media = await AdminSensitivityService(db).update_sensitivity(
+        "media", media_id, payload.sensitivity_level
+    )
+    if media is None:
+        raise HTTPException(status_code=404, detail="Media not found")
+    return media
+
+
+@router.get("/sensitivity/pending", response_model=PendingSensitivityList)
+async def list_pending_sensitivity(
+    db: DbSession,
+    kind: str | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+) -> PendingSensitivityList:
+    try:
+        return await AdminSensitivityService(db).list_pending(
+            kind=kind, limit=limit, offset=offset
+        )
+    except AdminSensitivityError as exc:
+        raise _admin_sensitivity_http_error(exc) from exc
+
+
+@router.post("/sensitivity/evaluate", response_model=SensitivityEvaluationPreview)
+async def evaluate_sensitivity_batch(
+    db: DbSession, payload: SensitivityBatchEvaluateRequest
+) -> SensitivityEvaluationPreview:
+    """Preview explicit sensitivity changes without writing anything."""
+    try:
+        return await AdminSensitivityService(db).evaluate_batch(payload)
+    except AdminSensitivityError as exc:
+        raise _admin_sensitivity_http_error(exc) from exc
 
 
 @router.get("/claims", response_model=list[ClaimRead])

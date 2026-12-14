@@ -31,6 +31,19 @@ class MemoryPersonRead(BaseModel):
     role: str | None
 
 
+class MemoryStatusUpdate(BaseModel):
+    """Explicit human review status transition for a memory.
+
+    ``status`` is required and must be a valid ``MemoryStatus`` value; omitting
+    it, passing ``null``, an unknown value or extra fields fails validation.
+    This changes only the memory status and never its sensitivity.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    status: MemoryStatus
+
+
 class MemoryRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

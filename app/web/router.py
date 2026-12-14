@@ -40,6 +40,7 @@ from app.domain.enums import (
 )
 from app.embeddings.memory_text import memory_search_text
 from app.models import Fact, Memory, Person, Source
+from app.repositories.admin_sensitivity import AdminSensitivityRepository
 from app.repositories.claim_group import ClaimGroupRepository
 from app.repositories.fact import FactRepository
 from app.repositories.instance_identity import InstanceAlreadyBoundError
@@ -49,15 +50,20 @@ from app.repositories.memory import MemoryRepository, UnsupportedVectorSearch
 from app.repositories.person import PersonRepository
 from app.repositories.relationship import RelationshipRepository
 from app.repositories.source import SourceRepository
+from app.schemas.admin_sensitivity import (
+    SensitivityBatchEvaluateRequest,
+    normalize_sensitivity_kind,
+)
 from app.schemas.claim import ClaimGroupResolve
-from app.schemas.fact import FactCreate
+from app.schemas.event import EventSensitivityUpdate
+from app.schemas.fact import FactCreate, FactSensitivityUpdate
 from app.schemas.knowledge_gap import KnowledgeGapStatusUpdate
 from app.schemas.materialization import (
     FactMaterializeRequest,
     MemoryMaterializeRequest,
 )
-from app.schemas.media import MediaCreate
-from app.schemas.memory import MemoryCreate
+from app.schemas.media import MediaCreate, MediaSensitivityUpdate
+from app.schemas.memory import MemoryCreate, MemoryStatusUpdate
 from app.schemas.onboarding import (
     OnboardingContributor,
     OnboardingFact,
@@ -70,7 +76,10 @@ from app.schemas.onboarding import (
 )
 from app.schemas.person import PersonCreate
 from app.schemas.profile import SensitiveTopicCreate
-from app.schemas.relationship import RelationshipStatusUpdate
+from app.schemas.relationship import (
+    RelationshipSensitivityUpdate,
+    RelationshipStatusUpdate,
+)
 from app.schemas.source import SourceCreate
 from app.security import (
     SESSION_COOKIE_NAME,
@@ -80,6 +89,12 @@ from app.security import (
     issue_session_cookie,
     require_admin_ui,
     verify_password,
+)
+from app.services.admin_sensitivity import (
+    AdminSensitivityError,
+    AdminSensitivityService,
+    InvalidSensitivityKindError,
+    UnknownSensitivityEntityError,
 )
 from app.services.claim_group_merge import (
     ClaimGroupMergeError,
@@ -215,6 +230,12 @@ def _error_text(exc: Exception) -> str:
         return "Este onboarding ya está activado y no se puede editar."
     if isinstance(exc, OnboardingNotFoundError):
         return "Onboarding no encontrado."
+    if isinstance(exc, InvalidSensitivityKindError):
+        return exc.detail
+    if isinstance(exc, UnknownSensitivityEntityError):
+        return f"No existe el registro {exc.kind.value} indicado."
+    if isinstance(exc, AdminSensitivityError):
+        return str(exc)
     return str(exc)
 
 
@@ -322,6 +343,43 @@ def _memory_materialize(form) -> MemoryMaterializeRequest:
         source_id=_text(form, "source_id"),
         people=_person_links(form),
     )
+
+
+_SENSITIVITY_UPDATE_SCHEMAS = {
+    "relationship": RelationshipSensitivityUpdate,
+    "fact": FactSensitivityUpdate,
+    "event": EventSensitivityUpdate,
+    "media": MediaSensitivityUpdate,
+}
+
+
+def _sensitivity_form_kwargs(form) -> dict:
+    """Distinguish an omitted field from an explicit empty-string revoke."""
+    if "sensitivity_level" not in form:
+        return {}
+    raw = form.get("sensitivity_level")
+    if raw is None:
+        return {"sensitivity_level": None}
+    value = str(raw).strip()
+    return {"sensitivity_level": value or None}
+
+
+def _sensitivity_update_payload(kind: str, form):
+    schema = _SENSITIVITY_UPDATE_SCHEMAS[kind]
+    return schema(**_sensitivity_form_kwargs(form))
+
+
+def _memory_status_update(form) -> MemoryStatusUpdate:
+    if "status" not in form:
+        return MemoryStatusUpdate()
+    return MemoryStatusUpdate(status=form.get("status"))
+
+
+def _form_ids(form) -> list[str]:
+    raw = form.get("ids")
+    if raw is None:
+        return []
+    return [part for part in str(raw).replace(",", " ").split() if part]
 
 
 def _claim_group_resolve(form) -> ClaimGroupResolve:
@@ -499,12 +557,14 @@ async def dashboard(request: Request, db: DbSession) -> HTMLResponse:
         KnowledgeGapStatus.recurrent,
         KnowledgeGapStatus.family_review,
     }
+    pending_sensitivity = await AdminSensitivityRepository(db).pending_counts()
     counts = {
         "claim_groups_needs_review": sum(1 for g in claim_groups if g.needs_review),
         "claim_groups_active": sum(
             1 for g in claim_groups if g.status == ClaimGroupStatus.active
         ),
         "gaps_open": sum(1 for g in gaps if g.status in open_gap_statuses),
+        "sensitivity_pending": pending_sensitivity.total,
         "persons": await _count(db, Person),
         "sources": await _count(db, Source),
         "facts": await _count(db, Fact),
@@ -1136,6 +1196,266 @@ async def knowledge_gap_materialize_memory(
     except (ValidationError, SQLAlchemyError, MaterializationError) as exc:
         return _back(detail_url, error=_error_text(exc))
     return _back(detail_url, message=f"Se ha materializado como recuerdo {memory.id}")
+
+
+# --------------------------------------------------------------------------
+# Sensitivity classification and memory candidate review
+# --------------------------------------------------------------------------
+
+SENSITIVITY_KIND_OPTIONS = (
+    {"value": "", "label": "Todas"},
+    {"value": "relationship", "label": "Relaciones"},
+    {"value": "fact", "label": "Hechos"},
+    {"value": "event", "label": "Acontecimientos"},
+    {"value": "media", "label": "Multimedia"},
+)
+SENSITIVITY_STATE_OPTIONS = (
+    {"value": "", "label": "Todos"},
+    {"value": "pending", "label": "Solo pendientes (sin clasificar)"},
+    {"value": "classified", "label": "Solo clasificados"},
+)
+SENSITIVITY_KIND_LABELS = {
+    "relationship": "Relación",
+    "fact": "Hecho",
+    "event": "Acontecimiento",
+    "media": "Multimedia",
+}
+SENSITIVITY_FORM_PREFIXES = {
+    "relationship": "/admin/relationships",
+    "fact": "/admin/facts",
+    "event": "/admin/events",
+    "media": "/admin/media",
+}
+SENSITIVITY_CHOICES = (
+    {"value": "low", "label": "Baja"},
+    {"value": "medium", "label": "Media"},
+    {"value": "high", "label": "Alta"},
+    {"value": "", "label": "Sin clasificar (revocar)"},
+)
+SENSITIVITY_LABELS = {
+    "low": "Baja",
+    "medium": "Media",
+    "high": "Alta",
+}
+MEMORY_REVIEW_STATUS_CHOICES = (
+    {"value": "recurring", "label": "Recurrente"},
+    {"value": "consolidated", "label": "Consolidada"},
+    {"value": "archived", "label": "Archivada"},
+)
+
+
+async def _sensitivity_page_data(
+    db: AsyncSession,
+    *,
+    kind: str | None,
+    state: str | None = None,
+    limit: int,
+    offset: int,
+) -> dict:
+    service = AdminSensitivityService(db)
+    normalized_kind = None
+    if kind:
+        try:
+            normalized_kind = normalize_sensitivity_kind(kind).value
+        except ValueError as exc:
+            raise InvalidSensitivityKindError(str(exc)) from exc
+    normalized_state = state or None
+    if normalized_state not in (None, "pending", "classified"):
+        raise HTTPException(
+            status_code=422, detail="state must be pending or classified"
+        )
+    totals = await AdminSensitivityRepository(db).pending_counts()
+    items, total = await service.list_classification_items(
+        kind=normalized_kind,
+        state=normalized_state,
+        limit=limit,
+        offset=offset,
+    )
+    candidates, candidates_total = await service.list_memory_candidates(
+        limit=limit, offset=offset
+    )
+    return {
+        "items": items,
+        "totals": totals,
+        "filter_kind": normalized_kind or "",
+        "filter_state": normalized_state or "",
+        "state_options": SENSITIVITY_STATE_OPTIONS,
+        "kind_options": SENSITIVITY_KIND_OPTIONS,
+        "kind_labels": SENSITIVITY_KIND_LABELS,
+        "form_prefixes": SENSITIVITY_FORM_PREFIXES,
+        "sensitivity_choices": SENSITIVITY_CHOICES,
+        "sensitivity_labels": SENSITIVITY_LABELS,
+        "limit": limit,
+        "offset": offset,
+        "total": total,
+        "prev_offset": max(0, offset - limit) if offset > 0 else None,
+        "next_offset": offset + limit if offset + limit < total else None,
+        "memory_candidates": candidates,
+        "memory_candidate_total": candidates_total,
+        "memory_candidate_offset": offset,
+        "memory_candidate_prev_offset": (
+            max(0, offset - limit) if offset > 0 else None
+        ),
+        "memory_candidate_next_offset": (
+            offset + limit if offset + limit < candidates_total else None
+        ),
+        "memory_status_review_choices": MEMORY_REVIEW_STATUS_CHOICES,
+    }
+
+
+def _render_sensitivity(
+    request: Request,
+    context: dict,
+    *,
+    status_code: int = 200,
+) -> HTMLResponse:
+    return templates.TemplateResponse(
+        request,
+        "sensitivity.html",
+        _ctx(request, **context),
+        status_code=status_code,
+    )
+
+
+@router.get("/sensitivity", response_class=HTMLResponse)
+async def sensitivity_page(
+    request: Request,
+    db: DbSession,
+    kind: str | None = None,
+    state: str | None = None,
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+) -> HTMLResponse:
+    try:
+        context = await _sensitivity_page_data(
+            db,
+            kind=kind or None,
+            state=state or None,
+            limit=limit,
+            offset=offset,
+        )
+    except InvalidSensitivityKindError as exc:
+        raise HTTPException(status_code=422, detail=exc.detail) from exc
+    return _render_sensitivity(request, context)
+
+
+async def _sensitivity_update_response(
+    request: Request,
+    db: AsyncSession,
+    kind: str,
+    entity_id: uuid.UUID,
+) -> RedirectResponse:
+    form = await request.form()
+    try:
+        payload = _sensitivity_update_payload(kind, form)
+    except ValidationError as exc:
+        return _back("/admin/sensitivity", error=_error_text(exc))
+    try:
+        updated = await AdminSensitivityService(db).update_sensitivity(
+            kind, entity_id, payload.sensitivity_level
+        )
+    except AdminSensitivityError as exc:
+        return _back("/admin/sensitivity", error=_error_text(exc))
+    if updated is None:
+        return _back(
+            "/admin/sensitivity",
+            error=f"No se encontró el registro de tipo {kind}.",
+        )
+    if payload.sensitivity_level is None:
+        return _back(
+            "/admin/sensitivity",
+            message="Se ha revocado la clasificación de sensibilidad.",
+        )
+    label = SENSITIVITY_LABELS[payload.sensitivity_level.value]
+    return _back(
+        "/admin/sensitivity",
+        message=f"La sensibilidad se ha actualizado a {label}.",
+    )
+
+
+@router.post("/relationships/{relationship_id}/sensitivity")
+async def relationship_update_sensitivity(
+    request: Request, db: DbSession, relationship_id: uuid.UUID
+) -> RedirectResponse:
+    return await _sensitivity_update_response(
+        request, db, "relationship", relationship_id
+    )
+
+
+@router.post("/facts/{fact_id}/sensitivity")
+async def fact_update_sensitivity(
+    request: Request, db: DbSession, fact_id: uuid.UUID
+) -> RedirectResponse:
+    return await _sensitivity_update_response(request, db, "fact", fact_id)
+
+
+@router.post("/events/{event_id}/sensitivity")
+async def event_update_sensitivity(
+    request: Request, db: DbSession, event_id: uuid.UUID
+) -> RedirectResponse:
+    return await _sensitivity_update_response(request, db, "event", event_id)
+
+
+@router.post("/media/{media_id}/sensitivity")
+async def media_update_sensitivity(
+    request: Request, db: DbSession, media_id: uuid.UUID
+) -> RedirectResponse:
+    return await _sensitivity_update_response(request, db, "media", media_id)
+
+
+@router.post("/memories/{memory_id}/status")
+async def memory_update_status(
+    request: Request, db: DbSession, memory_id: uuid.UUID
+) -> RedirectResponse:
+    form = await request.form()
+    try:
+        payload = _memory_status_update(form)
+    except ValidationError as exc:
+        return _back("/admin/sensitivity", error=_error_text(exc))
+    memory = await MemoryRepository(db).set_memory_status(memory_id, payload.status)
+    if memory is None:
+        return _back("/admin/sensitivity", error="Recuerdo no encontrado.")
+    return _back(
+        "/admin/sensitivity",
+        message=(f"El estado del recuerdo se ha actualizado a {payload.status.value}."),
+    )
+
+
+@router.post("/sensitivity/evaluate", response_class=HTMLResponse)
+async def sensitivity_evaluate_batch(request: Request, db: DbSession) -> HTMLResponse:
+    form = await request.form()
+    context: dict
+    try:
+        kind = _text(form, "kind")
+        if kind is not None:
+            kind = normalize_sensitivity_kind(kind).value
+        raw_sensitivity = form.get("sensitivity_level")
+        sensitivity_kwargs: dict = {}
+        if "sensitivity_level" in form:
+            value = None if raw_sensitivity is None else str(raw_sensitivity).strip()
+            sensitivity_kwargs["sensitivity_level"] = value or None
+        payload = SensitivityBatchEvaluateRequest(
+            kind=kind,
+            ids=_form_ids(form),
+            **sensitivity_kwargs,
+        )
+        preview = await AdminSensitivityService(db).evaluate_batch(payload)
+        base = await _sensitivity_page_data(
+            db, kind=None, state=None, limit=50, offset=0
+        )
+        context = {**base, "preview": preview}
+        return _render_sensitivity(
+            request,
+            {**context, "message": "Vista previa de evaluación (sin cambios)."},
+        )
+    except ValidationError as exc:
+        message = _error_text(exc)
+    except ValueError as exc:
+        message = str(exc)
+    except AdminSensitivityError as exc:
+        message = _error_text(exc)
+    base = await _sensitivity_page_data(db, kind=None, state=None, limit=50, offset=0)
+    return _render_sensitivity(request, {**base, "error": message}, status_code=422)
 
 
 # --------------------------------------------------------------------------

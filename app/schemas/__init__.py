@@ -34,6 +34,7 @@ from app.schemas.memory import (
     MemoryPersonCreate,
     MemoryPersonRead,
     MemoryRead,
+    MemoryStatusUpdate,
 )
 from app.schemas.person import (
     PersonAliasCreate,
@@ -88,6 +89,7 @@ __all__ = [
     "MemoryPersonCreate",
     "MemoryPersonRead",
     "MemoryRead",
+    "MemoryStatusUpdate",
     "PersonAliasCreate",
     "PersonAliasRead",
     "PersonCreate",

@@ -3,7 +3,7 @@ import uuid
 from sqlalchemy import bindparam, select, update
 from sqlalchemy.orm import selectinload
 
-from app.domain.enums import SensitivityLevel
+from app.domain.enums import MemoryStatus, SensitivityLevel
 from app.models import Memory, MemoryPerson
 from app.repositories.base import SQLRepository
 from app.schemas.memory import MemoryCreate
@@ -56,9 +56,7 @@ class MemoryRepository(SQLRepository[Memory]):
             stmt = stmt.where(Memory.sensitivity_level.in_(sensitivity_levels))
         stmt = stmt.order_by(distance_expr).limit(limit)
         rows = (await self._session.execute(stmt)).all()
-        return [
-            (memory, 1.0 / (1.0 + float(distance))) for memory, distance in rows
-        ]
+        return [(memory, 1.0 / (1.0 + float(distance))) for memory, distance in rows]
 
     async def create(
         self,
@@ -93,6 +91,26 @@ class MemoryRepository(SQLRepository[Memory]):
             ),
             commit=commit,
         )
+
+    async def set_memory_status(
+        self,
+        memory_id: uuid.UUID,
+        status: MemoryStatus,
+    ) -> Memory | None:
+        """Explicit human review transition of a memory's own status.
+
+        ``status`` is a required positional argument; there is no automatic
+        promotion. Only ``memory_status`` changes: narrative, dates, people,
+        provenance, embeddings and especially ``sensitivity_level`` (the
+        non-nullable memory classification) are preserved. Returns ``None``
+        when the id does not exist.
+        """
+        memory = await self.get(memory_id)
+        if memory is None:
+            return None
+        memory.memory_status = status
+        await self._session.commit()
+        return await self.get(memory_id)
 
     async def list_without_embeddings(
         self, *, limit: int = 100, offset: int = 0
