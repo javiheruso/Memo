@@ -634,32 +634,61 @@ resumable and holds the minimum first-day package:
 - initial sensitive topics with explicit handling and optional triggers;
 - provenance sources plus a small circle of people, facts and memories, each
   with its own status/certainty and source;
+- nullable sensitivity classification on relationship and fact entries
+  (`null` stays unclassified, never `low`), plus an explicit memory
+  review/consolidation decision (`memory_status`, legacy default `candidate`);
 - conversation preferences such as positive topics and "never do" rules.
 
 Every section has its own save action, so the draft can stop and resume without
-losing completed work. The page shows a per-step progress checklist and the
-session status (`draft` or `activated`). Nothing authority-bearing is written
-while the session is a draft: the payload lives in `onboarding_sessions`.
+losing completed work. The page shows a per-step progress checklist, a
+read-only derived preview (counts, status/provenance/sensitivity projection,
+embedding outcome and instance-binding state, with no score) and the session
+status (`draft` or `activated`). The preview is also available at
+`GET /api/v1/admin/onboarding/{id}/preview`. Nothing authority-bearing is
+written while the session is a draft: the payload lives in
+`onboarding_sessions`.
 
 Activation is a separate, consent-gated step. The operator must first record
 who confirms and the consent scope (the UI also requires an explicit checkbox).
 Consent is bound to a canonical fingerprint of the reviewed draft: saving any
-different payload invalidates it, and activation also refuses a stored
-fingerprint that no longer matches. `POST /api/v1/admin/onboarding/{id}/activate`
-then refuses with `409` until consent exists, and with `422` listing missing
-package fields (including case-insensitive duplicate sensitive topics) until the
-draft is complete. Concurrent or repeated activation is guarded by a row lock
-and an atomic draft-to-activated claim, so the package is materialized only
-once. On success the service creates the person, sources, relationships, facts,
-memories and conversational profile through the existing repositories in one
-transaction; fact status and source provenance are preserved, and the profile
-is activated only after that explicit confirmation. If another profile was
-active, the existing activation rule deactivates it. Activated sessions are
-terminal: drafts, consent and reactivation are rejected.
+different payload (including sensitivity or memory-status changes) invalidates
+it, and activation also refuses a stored fingerprint that no longer matches.
+Legacy drafts from before S4.3 still load with conservative defaults, but their
+old fingerprint requires explicit reconsent in the UI or API.
+`POST /api/v1/admin/onboarding/{id}/activate` then refuses with `409` until
+consent exists, and with `422` listing missing package fields (including
+case-insensitive duplicate sensitive topics) until the draft is complete.
+Concurrent or repeated activation is guarded by a row lock and an atomic
+draft-to-activated claim, so the package is materialized only once. On success
+the service creates the person, sources, relationships, facts, memories and
+conversational profile through the existing repositories in one transaction;
+relationship/fact status, source provenance and sensitivity plus the memory
+status decision are preserved. Onboarding embeddings are limited to the
+confirmed in-process deterministic implementation and reviewed low-sensitivity
+memories (`consolidated`/`recurring`); pending/restricted memories and every
+`openai_compatible` provider (local or external URL), unknown, ambiguous or
+disabled embedder are persisted without an embedding, and activation still
+succeeds. Onboarding resolves its embedder through an optional
+onboarding-specific dependency that catches invalid provider configuration and
+passes `None`, leaving global embedder wiring/config untouched. Preview
+reports `will_bind_instance_identity=false` for terminal (including legacy
+activated) sessions. Onboarding memory participants keep `role=None`, so
+current B2 participant hops under the productive role allowlist do not retrieve them (no
+role is assigned automatically; revisit in B3). When the instance is unbound,
+activation also creates the
+`InstanceIdentity` bound to the new subject in the same transaction; an
+existing or incompatible binding (or a concurrent race loser) returns `409`
+and rolls the whole activation back. The profile is activated only after that
+explicit confirmation. If another profile was active, the existing activation
+rule deactivates it. Activated sessions are terminal: drafts, consent and
+reactivation are rejected. See
+[`docs/onboarding-sensitivity-s4-3.md`](docs/onboarding-sensitivity-s4-3.md).
 
 The JSON admin API mirrors the UI under `/api/v1/admin/onboarding` (create,
-list, read, replace draft, record consent, activate). Tests cover draft/resume,
-consent gating, materialized provenance and the resulting active-profile
+list, read, replace draft, record consent, preview, activate). Tests cover
+draft/resume, sensitivity and memory decision persistence, legacy/reconsent
+fingerprints, derived preview, materialized provenance/embedding policy,
+transactional instance binding/rollback and the resulting active-profile
 sensitive-topic behavior.
 
 Deferred for this slice: public authentication and accounts, full RBAC or

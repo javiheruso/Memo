@@ -26,7 +26,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import EmbedderDep, get_db
+from app.api.deps import EmbedderDep, OnboardingEmbedderDep, get_db
 from app.domain.enums import (
     ClaimGroupStatus,
     FactStatus,
@@ -127,6 +127,7 @@ from app.services.onboarding import (
     OnboardingConsentRequiredError,
     OnboardingDraftInvalidError,
     OnboardingError,
+    OnboardingInstanceIdentityConflictError,
     OnboardingNotDraftError,
     OnboardingNotFoundError,
     OnboardingService,
@@ -228,6 +229,11 @@ def _error_text(exc: Exception) -> str:
         return (
             "El borrador cambió después del consentimiento. Revísalo y registra "
             "el consentimiento de nuevo."
+        )
+    if isinstance(exc, OnboardingInstanceIdentityConflictError):
+        return (
+            "La instancia ya está vinculada o no es compatible con este "
+            "onboarding; no se puede activar."
         )
     if isinstance(exc, OnboardingNotDraftError):
         return "Este onboarding ya está activado y no se puede editar."
@@ -427,6 +433,11 @@ ONBOARDING_ENTRY_SECTIONS = {
 }
 
 
+def _optional_sensitivity(form):
+    raw = _text(form, "sensitivity_level")
+    return raw or None
+
+
 def _onboarding_entry(section: str, form):
     if section == "contributors":
         return OnboardingContributor(
@@ -456,6 +467,7 @@ def _onboarding_entry(section: str, form):
                 _text(form, "relationship_type") or RelationshipType.other.value
             ),
             certainty=(_text(form, "certainty") or RelationshipStatus.probable.value),
+            sensitivity_level=_optional_sensitivity(form),
             source_key=_text(form, "source_key"),
             notes=_text(form, "notes"),
         )
@@ -465,6 +477,7 @@ def _onboarding_entry(section: str, form):
             fact_type=_text(form, "fact_type") or "",
             value_text=_text(form, "value_text"),
             status=_text(form, "status") or FactStatus.probable.value,
+            sensitivity_level=_optional_sensitivity(form),
             source_key=_text(form, "source_key") or "",
             notes=_text(form, "notes"),
         )
@@ -474,6 +487,9 @@ def _onboarding_entry(section: str, form):
             narrative=_text(form, "narrative") or "",
             sensitivity_level=(
                 _text(form, "sensitivity_level") or SensitivityLevel.low.value
+            ),
+            memory_status=(
+                _text(form, "memory_status") or MemoryStatus.candidate.value
             ),
             source_key=_text(form, "source_key") or "",
             people_keys=_form_list(form, "people_keys"),
@@ -747,14 +763,17 @@ async def onboarding_create(request: Request, db: DbSession) -> RedirectResponse
     )
 
 
-@router.get("/onboarding/{session_id}", response_class=HTMLResponse)
-async def onboarding_detail(
-    request: Request, db: DbSession, session_id: uuid.UUID
-) -> HTMLResponse:
-    service = OnboardingService(db)
+async def _onboarding_detail_response(
+    request: Request,
+    db: DbSession,
+    session_id: uuid.UUID,
+    embedder: OnboardingEmbedderDep,
+) -> HTMLResponse | RedirectResponse:
+    service = OnboardingService(db, embedder=embedder)
     row = await _onboarding_row(db, session_id)
     try:
         draft = service.draft_of(row)
+        preview = await service.preview(session_id)
     except OnboardingDraftInvalidError as exc:
         return _back("/admin/onboarding", error=_error_text(exc))
     return templates.TemplateResponse(
@@ -765,6 +784,7 @@ async def onboarding_detail(
             row=row,
             draft=draft,
             progress=service.progress(row, draft),
+            preview=preview,
             subject_label=(
                 draft.identity.preferred_name
                 or draft.identity.first_name
@@ -786,6 +806,27 @@ async def onboarding_detail(
             sensitivity_options=SensitivityLevel,
         ),
     )
+
+
+@router.get("/onboarding/{session_id}", response_class=HTMLResponse)
+async def onboarding_detail(
+    request: Request,
+    db: DbSession,
+    session_id: uuid.UUID,
+    embedder: OnboardingEmbedderDep,
+) -> HTMLResponse:
+    return await _onboarding_detail_response(request, db, session_id, embedder)
+
+
+@router.get("/onboarding/{session_id}/preview", response_class=HTMLResponse)
+async def onboarding_preview_page(
+    request: Request,
+    db: DbSession,
+    session_id: uuid.UUID,
+    embedder: OnboardingEmbedderDep,
+) -> HTMLResponse:
+    """Render the read-only derived preview of the onboarding draft."""
+    return await _onboarding_detail_response(request, db, session_id, embedder)
 
 
 @router.post("/onboarding/{session_id}/identity")
@@ -921,7 +962,7 @@ async def onboarding_consent(
 
 @router.post("/onboarding/{session_id}/activate")
 async def onboarding_activate(
-    db: DbSession, session_id: uuid.UUID, embedder: EmbedderDep
+    db: DbSession, session_id: uuid.UUID, embedder: OnboardingEmbedderDep
 ) -> RedirectResponse:
     try:
         await OnboardingService(db, embedder=embedder).activate(session_id)

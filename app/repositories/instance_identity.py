@@ -25,7 +25,9 @@ class InstanceIdentityRepository(SQLRepository[InstanceIdentity]):
         )
         return (await self._session.execute(stmt)).scalar_one_or_none()
 
-    async def create_once(self, subject_person_id: uuid.UUID) -> InstanceIdentity:
+    async def create_once(
+        self, subject_person_id: uuid.UUID, *, commit: bool = True
+    ) -> InstanceIdentity:
         """Insert the only identity row, or report that the instance is bound.
 
         The database constraints are the source of truth under a race. Each
@@ -33,6 +35,10 @@ class InstanceIdentityRepository(SQLRepository[InstanceIdentity]):
         the database leaves the caller's session usable, and the losing
         transaction is translated into :class:`InstanceAlreadyBoundError`
         instead of overwriting or updating the winning row.
+
+        ``commit=False`` leaves the insert in the caller's transaction so a
+        higher-level workflow (onboarding activation) can bind atomically with
+        its own writes and roll the binding back on any later failure.
         """
         identity = InstanceIdentity(
             singleton_key=INSTANCE_IDENTITY_SINGLETON_KEY,
@@ -47,6 +53,7 @@ class InstanceIdentityRepository(SQLRepository[InstanceIdentity]):
             raise InstanceAlreadyBoundError(
                 "The instance is already bound to a subject person"
             ) from exc
-        await self._session.commit()
-        await self._session.refresh(identity)
+        if commit:
+            await self._session.commit()
+            await self._session.refresh(identity)
         return identity

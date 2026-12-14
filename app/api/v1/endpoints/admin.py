@@ -4,7 +4,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import EmbedderDep, get_db
+from app.api.deps import EmbedderDep, OnboardingEmbedderDep, get_db
 from app.domain.enums import ClaimGroupStatus, KnowledgeGapStatus
 from app.embeddings.memory_text import memory_search_text
 from app.models import (
@@ -73,6 +73,7 @@ from app.schemas.memory import (
 from app.schemas.onboarding import (
     OnboardingConsentRequest,
     OnboardingDraft,
+    OnboardingPreview,
     OnboardingSessionRead,
 )
 from app.schemas.person import PersonCreate, PersonPrimaryMediaUpdate, PersonRead
@@ -112,6 +113,7 @@ from app.services.onboarding import (
     OnboardingConsentMismatchError,
     OnboardingConsentRequiredError,
     OnboardingError,
+    OnboardingInstanceIdentityConflictError,
     OnboardingNotDraftError,
     OnboardingNotFoundError,
     OnboardingService,
@@ -159,6 +161,7 @@ def _onboarding_http_error(exc: OnboardingError) -> HTTPException:
             OnboardingNotDraftError,
             OnboardingConsentRequiredError,
             OnboardingConsentMismatchError,
+            OnboardingInstanceIdentityConflictError,
         ),
     ):
         return HTTPException(status_code=409, detail=str(exc))
@@ -300,6 +303,17 @@ async def get_onboarding(db: DbSession, session_id: uuid.UUID) -> OnboardingSess
         raise _onboarding_http_error(exc) from exc
 
 
+@router.get("/onboarding/{session_id}/preview", response_model=OnboardingPreview)
+async def preview_onboarding(
+    db: DbSession, session_id: uuid.UUID, embedder: OnboardingEmbedderDep
+) -> OnboardingPreview:
+    """Read-only derived preview of the package activation would materialize."""
+    try:
+        return await OnboardingService(db, embedder=embedder).preview(session_id)
+    except OnboardingError as exc:
+        raise _onboarding_http_error(exc) from exc
+
+
 @router.put("/onboarding/{session_id}/draft", response_model=OnboardingSessionRead)
 async def save_onboarding_draft(
     db: DbSession, session_id: uuid.UUID, payload: OnboardingDraft
@@ -327,7 +341,7 @@ async def record_onboarding_consent(
 
 @router.post("/onboarding/{session_id}/activate", response_model=OnboardingSessionRead)
 async def activate_onboarding(
-    db: DbSession, session_id: uuid.UUID, embedder: EmbedderDep
+    db: DbSession, session_id: uuid.UUID, embedder: OnboardingEmbedderDep
 ) -> OnboardingSession:
     """Materialize the first-day package after explicit consent.
 

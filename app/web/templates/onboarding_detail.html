@@ -31,6 +31,96 @@
   {% endif %}
 </fieldset>
 
+<fieldset id="vista-previa">
+  <legend>Vista previa derivada</legend>
+  <p class="muted">
+    Calculada desde el borrador actual; no se guarda ni incluye puntuación
+    automática. Muestra el estado, procedencia y sensibilidad que se
+    materializarían, y si cada recuerdo recibiría embeddings.
+  </p>
+  <p class="muted">
+    Huella del borrador: <span class="mono">{{ preview.fingerprint }}</span> ·
+    Consentimiento coincide: {{ "sí" if preview.consent_matches else "no" }} ·
+    Listo para activar: {{ "sí" if preview.ready else "no" }}
+  </p>
+  <p class="muted">
+    Vinculación de instancia:
+    {% if preview.instance_identity_bound %}
+    ya existe una vinculación (la activación se rechazará).
+    {% elif preview.will_bind_instance_identity %}
+    sin vincular (la activación creará la vinculación en la misma transacción).
+    {% else %}
+    sin vincular (sesión terminal: no se creará ninguna vinculación).
+    {% endif %}
+  </p>
+  {% if preview.blockers %}
+  <p class="muted">Bloqueos: {{ preview.blockers | join("; ") }}</p>
+  {% endif %}
+  <p class="muted">
+    Totales: {{ preview.counts.sources }} fuentes ·
+    {{ preview.counts.relationships }} relaciones ·
+    {{ preview.counts.facts }} hechos ·
+    {{ preview.counts.memories }} recuerdos ·
+    {{ preview.counts.embeddings }} con embedding previsto.
+  </p>
+
+  <h3>Relaciones</h3>
+  <table>
+    <thead><tr><th>Clave</th><th>Persona</th><th>Tipo</th><th>Estado</th><th>Sensibilidad</th><th>Fuente</th></tr></thead>
+    <tbody>
+      {% for item in preview.relationships %}
+      <tr>
+        <td>{{ item.person_key }}</td>
+        <td>{{ item.person_name }}</td>
+        <td>{{ item.relationship_type.value }}</td>
+        <td>{{ item.status.value }}</td>
+        <td>{{ item.sensitivity_level.value if item.sensitivity_level else "Sin clasificar" }}</td>
+        <td>{{ item.source_key or "—" }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="6" class="muted">Sin relaciones.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <h3>Hechos</h3>
+  <table>
+    <thead><tr><th>Persona</th><th>Tipo</th><th>Valor</th><th>Estado</th><th>Sensibilidad</th><th>Fuente</th></tr></thead>
+    <tbody>
+      {% for item in preview.facts %}
+      <tr>
+        <td>{{ item.subject_key }}</td>
+        <td>{{ item.fact_type }}</td>
+        <td>{{ item.value_text or "—" }}</td>
+        <td>{{ item.status.value }}</td>
+        <td>{{ item.sensitivity_level.value if item.sensitivity_level else "Sin clasificar" }}</td>
+        <td>{{ item.source_key }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="6" class="muted">Sin hechos.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <h3>Recuerdos</h3>
+  <table>
+    <thead><tr><th>Título</th><th>Estado</th><th>Sensibilidad</th><th>Fuente</th><th>Embedding</th></tr></thead>
+    <tbody>
+      {% for item in preview.memories %}
+      <tr>
+        <td>{{ item.title or "—" }}</td>
+        <td>{{ item.memory_status.value }}</td>
+        <td>{{ item.sensitivity_level.value }}</td>
+        <td>{{ item.source_key }}</td>
+        <td>{{ "sí" if item.embedding_will_be_created else "no" }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="5" class="muted">Sin recuerdos.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</fieldset>
+
 {% if row.status.value == "activated" %}
 <fieldset>
   <legend>Resultado</legend>
@@ -189,7 +279,7 @@
 <fieldset>
   <legend>5. Personas del círculo</legend>
   <table>
-    <thead><tr><th>Clave</th><th>Nombre</th><th>Relación</th><th>Certeza</th><th>Fuente</th><th></th></tr></thead>
+    <thead><tr><th>Clave</th><th>Nombre</th><th>Relación</th><th>Certeza</th><th>Sensibilidad</th><th>Fuente</th><th></th></tr></thead>
     <tbody>
       {% for item in draft.people %}
       <tr>
@@ -197,6 +287,7 @@
         <td>{{ item.first_name }} {{ item.last_name or "" }}</td>
         <td>{{ item.relationship_type.value }}</td>
         <td>{{ item.certainty.value }}</td>
+        <td>{{ item.sensitivity_level.value if item.sensitivity_level else "Sin clasificar" }}</td>
         <td>{{ item.source_key or "—" }}</td>
         <td>
           <form method="post" action="/admin/onboarding/{{ row.id }}/entries/people/{{ loop.index0 }}/remove">
@@ -206,7 +297,7 @@
         </td>
       </tr>
       {% else %}
-      <tr><td colspan="6" class="muted">Aún no hay personas adicionales.</td></tr>
+      <tr><td colspan="7" class="muted">Aún no hay personas adicionales.</td></tr>
       {% endfor %}
     </tbody>
   </table>
@@ -235,6 +326,13 @@
           <option value="{{ item.value }}">{{ item.value }}</option>
           {% endfor %}
         </select>
+        <label>Sensibilidad de la relación</label>
+        <select name="sensitivity_level">
+          <option value="">Sin clasificar</option>
+          {% for item in sensitivity_options %}
+          <option value="{{ item.value }}">{{ item.value }}</option>
+          {% endfor %}
+        </select>
         <label>Fuente</label>
         <select name="source_key">
           <option value="">— ninguna —</option>
@@ -252,7 +350,7 @@
 <fieldset>
   <legend>6. Hechos iniciales</legend>
   <table>
-    <thead><tr><th>Persona</th><th>Tipo</th><th>Valor</th><th>Estado</th><th>Fuente</th><th></th></tr></thead>
+    <thead><tr><th>Persona</th><th>Tipo</th><th>Valor</th><th>Estado</th><th>Sensibilidad</th><th>Fuente</th><th></th></tr></thead>
     <tbody>
       {% for item in draft.facts %}
       <tr>
@@ -260,6 +358,7 @@
         <td>{{ item.fact_type }}</td>
         <td>{{ item.value_text or "—" }}</td>
         <td>{{ item.status.value }}</td>
+        <td>{{ item.sensitivity_level.value if item.sensitivity_level else "Sin clasificar" }}</td>
         <td>{{ item.source_key }}</td>
         <td>
           <form method="post" action="/admin/onboarding/{{ row.id }}/entries/facts/{{ loop.index0 }}/remove">
@@ -269,7 +368,7 @@
         </td>
       </tr>
       {% else %}
-      <tr><td colspan="6" class="muted">Aún no hay hechos.</td></tr>
+      <tr><td colspan="7" class="muted">Aún no hay hechos.</td></tr>
       {% endfor %}
     </tbody>
   </table>
@@ -296,6 +395,13 @@
           <option value="{{ item.value }}">{{ item.value }}</option>
           {% endfor %}
         </select>
+        <label>Sensibilidad</label>
+        <select name="sensitivity_level">
+          <option value="">Sin clasificar</option>
+          {% for item in sensitivity_options %}
+          <option value="{{ item.value }}">{{ item.value }}</option>
+          {% endfor %}
+        </select>
         <label>Fuente</label>
         <select name="source_key" required>
           <option value="">— seleccionar —</option>
@@ -313,12 +419,13 @@
 <fieldset>
   <legend>7. Recuerdos iniciales</legend>
   <table>
-    <thead><tr><th>Título</th><th>Narración</th><th>Sensibilidad</th><th>Fuente</th><th>Personas</th><th></th></tr></thead>
+    <thead><tr><th>Título</th><th>Narración</th><th>Estado</th><th>Sensibilidad</th><th>Fuente</th><th>Personas</th><th></th></tr></thead>
     <tbody>
       {% for item in draft.memories %}
       <tr>
         <td>{{ item.title or "—" }}</td>
         <td>{{ item.narrative[:120] }}{% if item.narrative | length > 120 %}…{% endif %}</td>
+        <td>{{ item.memory_status.value }}</td>
         <td>{{ item.sensitivity_level.value }}</td>
         <td>{{ item.source_key }}</td>
         <td>{{ item.people_keys | join(", ") or "—" }}</td>
@@ -330,7 +437,7 @@
         </td>
       </tr>
       {% else %}
-      <tr><td colspan="6" class="muted">Aún no hay recuerdos.</td></tr>
+      <tr><td colspan="7" class="muted">Aún no hay recuerdos.</td></tr>
       {% endfor %}
     </tbody>
   </table>
@@ -345,6 +452,12 @@
         <select name="sensitivity_level">
           {% for item in sensitivity_options %}
           <option value="{{ item.value }}">{{ item.value }}</option>
+          {% endfor %}
+        </select>
+        <label>Decisión de revisión / consolidación</label>
+        <select name="memory_status">
+          {% for item in memory_status_options %}
+          <option value="{{ item.value }}" {% if item.value == "candidate" %}selected{% endif %}>{{ item.value }}</option>
           {% endfor %}
         </select>
       </div>
@@ -385,17 +498,25 @@
 
 <fieldset>
   <legend>9. Consentimiento explícito</legend>
-  {% if row.consent_confirmed %}
+  {% if row.consent_confirmed and progress.steps.consent %}
   <p>
     Consentimiento registrado por <strong>{{ row.consent_confirmed_by }}</strong>
     {% if row.consent_confirmed_at %}el {{ row.consent_confirmed_at.strftime("%Y-%m-%d %H:%M") }}{% endif %}.
   </p>
   <p class="muted">{{ row.consent_scope }}</p>
   {% elif row.status.value == "draft" %}
+  {% if row.consent_confirmed %}
+  <p class="muted">
+    El borrador cambió después del consentimiento registrado (incluido el
+    formato de sensibilidad o revisión). Revisa la vista previa y registra el
+    consentimiento de nuevo antes de activar.
+  </p>
+  {% else %}
   <p class="muted">
     El perfil conversacional no se activa automáticamente. Registra quién
     confirma y para qué alcance antes de activarlo.
   </p>
+  {% endif %}
   <form method="post" action="/admin/onboarding/{{ row.id }}/consent">
     <label><input type="checkbox" name="confirmed" required> Confirmo que la familia autoriza preparar y activar el perfil conversacional.</label>
     <label>Confirmado por</label>
@@ -412,16 +533,19 @@
   <legend>10. Activación del perfil</legend>
   {% if row.status.value == "activated" %}
   <p>El perfil ya está activo. No se puede editar ni volver a activar desde este flujo.</p>
-  {% elif row.consent_confirmed %}
+  {% elif progress.steps.consent %}
   <p class="muted">
-    Al activar se crearán la persona, las fuentes, los hechos, los recuerdos y
-    el perfil conversacional con los datos revisados. El perfil anterior, si
-    existía, quedará inactivo.
+    Al activar se crearán la persona, las fuentes, las relaciones, los hechos,
+    los recuerdos y el perfil conversacional con los datos revisados, y se
+    vinculará la instancia si aún no lo estaba. El perfil anterior, si existía,
+    quedará inactivo.
   </p>
   <form method="post" action="/admin/onboarding/{{ row.id }}/activate">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <button type="submit">Activar perfil conversacional</button>
   </form>
+  {% elif row.consent_confirmed %}
+  <p class="muted">Registra de nuevo el consentimiento para el borrador actual.</p>
   {% else %}
   <p class="muted">Registra primero el consentimiento explícito.</p>
   {% endif %}

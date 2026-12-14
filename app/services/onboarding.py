@@ -17,11 +17,16 @@ from datetime import UTC, datetime
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domain.enums import MemoryStatus, OnboardingStatus
+from app.domain.enums import MemoryStatus, OnboardingStatus, SensitivityLevel
 from app.embeddings.base import Embedder
+from app.embeddings.deterministic import DeterministicEmbedder
 from app.embeddings.memory_text import memory_search_text
 from app.models import OnboardingSession
 from app.repositories.fact import FactRepository
+from app.repositories.instance_identity import (
+    InstanceAlreadyBoundError,
+    InstanceIdentityRepository,
+)
 from app.repositories.memory import MemoryRepository
 from app.repositories.onboarding import OnboardingRepository
 from app.repositories.person import PersonRepository
@@ -30,7 +35,15 @@ from app.repositories.relationship import RelationshipRepository
 from app.repositories.source import SourceRepository
 from app.schemas.fact import FactCreate
 from app.schemas.memory import MemoryCreate, MemoryPersonCreate
-from app.schemas.onboarding import OnboardingDraft
+from app.schemas.onboarding import (
+    OnboardingDraft,
+    OnboardingMemory,
+    OnboardingPreview,
+    OnboardingPreviewCounts,
+    OnboardingPreviewFact,
+    OnboardingPreviewMemory,
+    OnboardingPreviewRelationship,
+)
 from app.schemas.person import PersonCreate
 from app.schemas.profile import ConversationProfileCreate
 from app.schemas.relationship import RelationshipCreate
@@ -69,6 +82,10 @@ class OnboardingDraftInvalidError(OnboardingValidationError):
     """The draft is structurally invalid and must not be persisted."""
 
 
+class OnboardingInstanceIdentityConflictError(OnboardingError):
+    """The instance is already bound (or incompatible) for this activation."""
+
+
 PROGRESS_STEPS: tuple[str, ...] = (
     "identity",
     "reviewer",
@@ -79,6 +96,40 @@ PROGRESS_STEPS: tuple[str, ...] = (
     "content",
     "preferences",
 )
+
+
+# Only reviewed/consolidated low-sensitivity memories are eligible to store an
+# embedding. Pending review (candidate/archived) and restricted (medium/high)
+# memories stay unembedded during onboarding materialization.
+EMBEDDABLE_MEMORY_STATUSES = frozenset(
+    {MemoryStatus.recurring, MemoryStatus.consolidated}
+)
+
+
+def onboarding_memory_embedding_eligible(memory: OnboardingMemory) -> bool:
+    """Whether onboarding policy allows storing an embedding for this memory."""
+    return (
+        memory.memory_status in EMBEDDABLE_MEMORY_STATUSES
+        and memory.sensitivity_level is SensitivityLevel.low
+    )
+
+
+def onboarding_embedding_processing_authorized(embedder: Embedder | None) -> bool:
+    """Whether onboarding may call this embedder implementation.
+
+    The approved onboarding policy only authorizes the exact, reviewed
+    in-process ``DeterministicEmbedder`` implementation (it imports only
+    ``hashlib``, ``math`` and ``re`` and performs no external communication).
+    Matching the exact implementation type deliberately rejects every
+    ``openai_compatible`` embedder regardless of its base URL - including
+    localhost/IP endpoints - as well as unknown providers, subclasses/wrappers
+    that could change behavior, ambiguous configurations and a disabled/absent
+    embedder. Provider names, hostnames and base URLs are never treated as
+    proof of trust.
+    """
+    if embedder is None:
+        return False
+    return type(embedder) is DeterministicEmbedder
 
 
 def _pydantic_problems(exc: ValidationError) -> list[str]:
@@ -104,10 +155,9 @@ class OnboardingService:
         self._facts = FactRepository(session)
         self._memories = MemoryRepository(session)
         self._profiles = ConversationProfileRepository(session)
+        self._identities = InstanceIdentityRepository(session)
 
-    async def create(
-        self, draft: OnboardingDraft | None = None
-    ) -> OnboardingSession:
+    async def create(self, draft: OnboardingDraft | None = None) -> OnboardingSession:
         validated = self._validated_for_persistence(draft or OnboardingDraft())
         row = OnboardingSession(
             status=OnboardingStatus.draft,
@@ -135,8 +185,7 @@ class OnboardingService:
         row.payload = validated.model_dump(mode="json")
         if (
             row.consent_confirmed
-            and row.consent_payload_fingerprint
-            != self.draft_fingerprint(validated)
+            and row.consent_payload_fingerprint != self.draft_fingerprint(validated)
         ):
             self._clear_consent(row)
         await self._session.commit()
@@ -173,6 +222,11 @@ class OnboardingService:
 
         activated_at = datetime.now(UTC)
         try:
+            if await self._identities.get_identity() is not None:
+                raise OnboardingInstanceIdentityConflictError(
+                    "The instance identity is already bound or incompatible "
+                    "with this onboarding activation"
+                )
             claimed = await self._onboarding.claim_activation(
                 session_id, activated_at=activated_at
             )
@@ -278,10 +332,7 @@ class OnboardingService:
         source_keys = {source.key for source in draft.sources}
         person_keys = {person.key for person in draft.people}
         for person in draft.people:
-            if (
-                person.source_key is not None
-                and person.source_key not in source_keys
-            ):
+            if person.source_key is not None and person.source_key not in source_keys:
                 issues["people"].append(
                     f"person '{person.first_name}' references unknown source "
                     f"'{person.source_key}'"
@@ -301,13 +352,10 @@ class OnboardingService:
             label = memory.title or memory.narrative[:30]
             if memory.source_key not in source_keys:
                 issues["content"].append(
-                    f"memory '{label}' references unknown source "
-                    f"'{memory.source_key}'"
+                    f"memory '{label}' references unknown source '{memory.source_key}'"
                 )
             if len(memory.people_keys) != len(set(memory.people_keys)):
-                issues["content"].append(
-                    f"memory '{label}' repeats a person key"
-                )
+                issues["content"].append(f"memory '{label}' repeats a person key")
             for key in memory.people_keys:
                 if key != "subject" and key not in person_keys:
                     issues["content"].append(
@@ -318,28 +366,21 @@ class OnboardingService:
     def validation_problems(self, draft: OnboardingDraft) -> list[str]:
         """Return every reason the draft is not yet activatable."""
         issues = self.validation_problems_by_step(draft)
-        return [
-            problem for step in PROGRESS_STEPS for problem in issues[step]
-        ]
+        return [problem for step in PROGRESS_STEPS for problem in issues[step]]
 
-    def progress(
-        self, row: OnboardingSession, draft: OnboardingDraft
-    ) -> dict:
+    def progress(self, row: OnboardingSession, draft: OnboardingDraft) -> dict:
         """Shared completion state for the list and detail checklists."""
         issues = self.validation_problems_by_step(draft)
         consent_matches = bool(
             row.consent_confirmed
             and row.consent_payload_fingerprint is not None
-            and row.consent_payload_fingerprint
-            == self.draft_fingerprint(draft)
+            and row.consent_payload_fingerprint == self.draft_fingerprint(draft)
         )
         steps = {step: not problems for step, problems in issues.items()}
         steps["consent"] = consent_matches
         steps["activated"] = row.status is OnboardingStatus.activated
         required = (*PROGRESS_STEPS, "consent")
-        blockers = [
-            problem for step in PROGRESS_STEPS for problem in issues[step]
-        ]
+        blockers = [problem for step in PROGRESS_STEPS for problem in issues[step]]
         if not row.consent_confirmed:
             blockers.append("explicit operator consent is required")
         elif not consent_matches:
@@ -351,6 +392,98 @@ class OnboardingService:
             "blockers": blockers,
             "ready": not blockers,
         }
+
+    async def preview(self, session_id: uuid.UUID) -> OnboardingPreview:
+        """Return a read-only derived preview of what activation would create."""
+        row = await self._require(session_id)
+        draft = self.draft_of(row)
+        identity = await self._identities.get_identity()
+        return self._build_preview(
+            row,
+            draft,
+            instance_identity_bound=identity is not None,
+        )
+
+    def _build_preview(
+        self,
+        row: OnboardingSession,
+        draft: OnboardingDraft,
+        *,
+        instance_identity_bound: bool,
+    ) -> OnboardingPreview:
+        progress = self.progress(row, draft)
+        blockers = list(progress["blockers"])
+        if row.status is not OnboardingStatus.draft:
+            blockers.append("onboarding session is already activated")
+        if instance_identity_bound:
+            blockers.append("instance identity is already bound or incompatible")
+        runtime_can_embed = bool(
+            onboarding_embedding_processing_authorized(self._embedder)
+            and self._memories.supports_vector_search
+        )
+        relationships = [
+            OnboardingPreviewRelationship(
+                person_key=person.key,
+                person_name=" ".join(
+                    part for part in (person.first_name, person.last_name) if part
+                ),
+                relationship_type=person.relationship_type,
+                status=person.certainty,
+                sensitivity_level=person.sensitivity_level,
+                source_key=person.source_key,
+            )
+            for person in draft.people
+        ]
+        facts = [
+            OnboardingPreviewFact(
+                subject_key=fact.subject_key,
+                fact_type=fact.fact_type,
+                value_text=fact.value_text,
+                status=fact.status,
+                sensitivity_level=fact.sensitivity_level,
+                source_key=fact.source_key,
+            )
+            for fact in draft.facts
+        ]
+        memories = []
+        for memory in draft.memories:
+            eligible = onboarding_memory_embedding_eligible(memory)
+            memories.append(
+                OnboardingPreviewMemory(
+                    title=memory.title,
+                    narrative=memory.narrative,
+                    memory_status=memory.memory_status,
+                    sensitivity_level=memory.sensitivity_level,
+                    source_key=memory.source_key,
+                    people_keys=list(memory.people_keys),
+                    embedding_eligible=eligible,
+                    embedding_will_be_created=eligible and runtime_can_embed,
+                )
+            )
+        return OnboardingPreview(
+            session_id=row.id,
+            status=row.status,
+            fingerprint=self.draft_fingerprint(draft),
+            consent_matches=bool(progress["steps"]["consent"]),
+            ready=not blockers,
+            blockers=blockers,
+            counts=OnboardingPreviewCounts(
+                sources=len(draft.sources),
+                relationships=len(relationships),
+                facts=len(facts),
+                memories=len(memories),
+                embeddings=sum(
+                    1 for item in memories if item.embedding_will_be_created
+                ),
+            ),
+            relationships=relationships,
+            facts=facts,
+            memories=memories,
+            instance_identity_bound=instance_identity_bound,
+            will_bind_instance_identity=bool(
+                row.status is OnboardingStatus.draft and not instance_identity_bound
+            ),
+        )
 
     async def _materialize(
         self, row: OnboardingSession, draft: OnboardingDraft
@@ -373,6 +506,16 @@ class OnboardingService:
             ),
             commit=False,
         )
+        try:
+            # Bind atomically in the same transaction. A race loser gets an
+            # IntegrityError translated to InstanceAlreadyBoundError; the outer
+            # activation handler rolls back every materialized row and claim.
+            await self._identities.create_once(subject.id, commit=False)
+        except InstanceAlreadyBoundError as exc:
+            raise OnboardingInstanceIdentityConflictError(
+                "The instance identity is already bound or incompatible "
+                "with this onboarding activation"
+            ) from exc
         person_rows = {"subject": subject}
 
         for person in draft.people:
@@ -396,6 +539,7 @@ class OnboardingService:
                     person_b_id=created.id,
                     relationship_type=person.relationship_type,
                     status=person.certainty,
+                    sensitivity_level=person.sensitivity_level,
                     source_id=source.id if source is not None else None,
                 ),
                 commit=False,
@@ -408,6 +552,7 @@ class OnboardingService:
                     fact_type=fact.fact_type,
                     value_text=fact.value_text,
                     status=fact.status,
+                    sensitivity_level=fact.sensitivity_level,
                     source_id=source_rows[fact.source_key].id,
                     notes=fact.notes,
                 ),
@@ -416,18 +561,21 @@ class OnboardingService:
 
         for memory in draft.memories:
             embedding = None
-            if self._embedder is not None and self._memories.supports_vector_search:
+            if (
+                onboarding_memory_embedding_eligible(memory)
+                and onboarding_embedding_processing_authorized(self._embedder)
+                and self._embedder is not None
+                and self._memories.supports_vector_search
+            ):
                 embedding = await self._embedder.embed(
-                    memory_search_text(
-                        title=memory.title, narrative=memory.narrative
-                    )
+                    memory_search_text(title=memory.title, narrative=memory.narrative)
                 )
             await self._memories.create(
                 MemoryCreate(
                     title=memory.title,
                     narrative=memory.narrative,
                     sensitivity_level=memory.sensitivity_level,
-                    memory_status=MemoryStatus.candidate,
+                    memory_status=memory.memory_status,
                     source_id=source_rows[memory.source_key].id,
                     people=[
                         MemoryPersonCreate(person_id=person_rows[key].id)

@@ -1,3 +1,4 @@
+import logging
 from typing import Annotated
 
 from fastapi import Depends
@@ -19,9 +20,34 @@ from app.llm.provider import get_interpreter, get_responder
 from app.voice.base import SpeechToText, TextToSpeech
 from app.voice.provider import get_speech_to_text, get_text_to_speech
 
+logger = logging.getLogger(__name__)
+
 ResponderDep = Annotated[Responder, Depends(get_responder)]
 InterpreterDep = Annotated[Interpreter | None, Depends(get_interpreter)]
 EmbedderDep = Annotated[Embedder, Depends(get_embedder)]
+
+
+def get_onboarding_embedder() -> Embedder | None:
+    """Resolve the optional embedder for onboarding without failing it.
+
+    Onboarding treats embeddings as best-effort. A provider configuration
+    failure in the global embedder wiring (unknown provider, missing or
+    ambiguous OpenAI-compatible settings, rejected factory) must never block
+    preview or activation, so resolution errors become ``None`` and the
+    service persists memories without embeddings. The global provider wiring
+    and settings are intentionally left unchanged.
+    """
+    try:
+        return get_embedder()
+    except Exception as exc:  # noqa: BLE001 - degrade onboarding to no embeddings
+        logger.warning(
+            "Onboarding embedder unavailable; continuing without embeddings: %s",
+            exc,
+        )
+        return None
+
+
+OnboardingEmbedderDep = Annotated[Embedder | None, Depends(get_onboarding_embedder)]
 ClaimExtractorDep = Annotated[ClaimExtractor, Depends(get_claim_extractor)]
 ClaimGrouperDep = Annotated[ClaimGrouper, Depends(get_claim_grouper)]
 ClaimContradictionDetectorDep = Annotated[
@@ -36,8 +62,10 @@ __all__ = [
     "ClaimGrouperDep",
     "EmbedderDep",
     "InterpreterDep",
+    "OnboardingEmbedderDep",
     "ResponderDep",
     "SttDep",
     "TtsDep",
     "get_db",
+    "get_onboarding_embedder",
 ]
