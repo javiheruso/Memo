@@ -202,8 +202,12 @@ to detect truncation instead of guessing from an exact boundary, so a
 truncation sets `RetrievalReport.truncated`, adds a structured
 `budget_exceeded` exclusion and is never reported as a definitive `not_found`.
 Type, role, lifecycle-status and (on the production-safe path) target-person
-filters are applied in SQL before `limit`. The explicitly authorized diagnostic
-path deliberately keeps the wider read so it can record blocked traceability.
+filters are applied in SQL before `limit`. The reader also exposes optional
+SQL-level sensitivity filters for relationships, facts and events, but B2
+deliberately does not apply them: the safe and diagnostic paths keep the wider
+read and classify sensitivity in memory so blocked evidence and truncation stay
+auditable. The explicitly authorized diagnostic path similarly keeps the wider
+target-person read so it can record blocked traceability.
 `max_hops > 1` raises `ValueError`, so BFS/DFS and generic graph expansion
 cannot be requested.
 
@@ -290,10 +294,19 @@ examined evidence unit) but never enters the consumable authorized result.
 ### Sensitivity: unclassified is never low
 
 Before S1, relationships had no sensitivity column; after S1 they carry a
-nullable `relationships.sensitivity_level`, and after S2 facts carry a nullable
-`facts.sensitivity_level`. Events still have **no** sensitivity column, so their
-`Connection.sensitivity_level` remains `None`. B2 preserves `None` as
-**unclassified** and never relabels it `low`.
+nullable `relationships.sensitivity_level`, after S2 facts carry a nullable
+`facts.sensitivity_level`, and after S4.1 events carry a nullable
+`events.sensitivity_level` (and media `media.sensitivity_level`). B2 preserves
+`None` as **unclassified** and never relabels it `low`.
+
+Event participants now propagate `Event.sensitivity_level` into
+`Connection.sensitivity_level`. The existing in-memory classification already
+gates them: `low` is eligible under a `low` threshold, `medium`/`high` are
+blocked with `sensitivity_above_threshold`, and `NULL` (including a revoked
+classification) is blocked with `unclassified_sensitivity` unless an explicit
+lab opt-in is supplied. B2 deliberately does not pass the reader's SQL-level
+event sensitivity filter, to keep blocked-event diagnostics and historical case
+behaviour unchanged. Media is not part of the B2 graph and adds no hop source.
 
 - With the production-safe default `allow_unclassified=False`, an unclassified
   hop is blocked with `unclassified_sensitivity`.
@@ -316,8 +329,18 @@ unclassified rather than low.
 > **S2 update (fact classification).** S2 adds a nullable
 > `facts.sensitivity_level`, propagated to relational-fact `Connection`s and to
 > `FactEvidence` for a `related_fact` target. The B2 cases in this document are
-> unchanged (the shared seed facts remain unclassified). Events remain
-> unclassified. See `docs/fact-sensitivity-s2.md`.
+> unchanged (the shared seed facts remain unclassified). Events remained
+> unclassified in S2. See `docs/fact-sensitivity-s2.md`.
+>
+> **S4.1 update (event and media classification).** S4.1 adds nullable
+> `events.sensitivity_level` and `media.sensitivity_level`. Event participants
+> now propagate the stored event level into `Connection.sensitivity_level`; the
+> existing B2 gate authorizes `low`, blocks `medium`/`high` above threshold and
+> blocks `NULL`/revoked classifications as unclassified. The shared seed events
+> remain unclassified, so the original 15 B2 cases are unchanged. B2 does not
+> use the reader's SQL-level event filter (preserving blocked diagnostics) and
+> media is not added to the B2 graph. See
+> `docs/event-media-sensitivity-s4-1.md`.
 
 ### Trust
 
@@ -377,7 +400,7 @@ authorized target is NodoB; NodoC is never read.
 | unclassified relationship/event/fact link, default scope | blocked | `unclassified_sensitivity` |
 | unclassified relationship/event/fact link, explicit `allow_unclassified` | authorized, still unclassified | — |
 | memory participant at `low`, allowed status/role | authorized | — |
-| memory participant above `max_sensitivity` | blocked | `sensitivity_above_threshold` |
+| memory or event participant above `max_sensitivity` | blocked | `sensitivity_above_threshold` |
 | pending/rejected relationship or fact | blocked | `state_withheld` |
 | relationship type `other` | blocked | `unsupported_relationship_type` |
 | probable hop with `require_verified=True` | blocked | `probable_not_verified` |
@@ -591,6 +614,13 @@ This is a proposal only; no policy or migration is changed here.
 > conversational integration remain out of scope. See
 > `docs/relationship-sensitivity-s1.md` for the exact boundary and the S2
 > proposal.
+>
+> **S2/S4.1 update.** S2 later added the nullable fact column and path
+> combination (`docs/fact-sensitivity-s2.md`); S4.1 added nullable event and
+> media columns, event propagation to B2 and the internal primitives
+> (`docs/event-media-sensitivity-s4-1.md`). Media remains outside the B2 graph,
+> no backfill/index was added, and conversational integration/global protection
+> are still out of scope.
 - Risks: a large human-review/backfill effort; classification drift; a migration
   and index cost; deciding who may classify what; false precision if the
   taxonomy is too coarse.

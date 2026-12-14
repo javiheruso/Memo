@@ -43,7 +43,8 @@ await reader.memory_participants_for_persons(
     include_memory_statuses=None, roles=None, limit=None,
 )
 await reader.event_participants_for_persons(
-    person_ids, *, include_event_statuses=None, roles=None, limit=None,
+    person_ids, *, include_event_statuses=None, sensitivity_levels=None,
+    include_unclassified=False, roles=None, limit=None,
 )
 await reader.relational_facts_for_persons(
     person_ids, *, fact_types=None, include_statuses=None, limit=None,
@@ -135,13 +136,20 @@ and `is_answerable_fact_status`; the policy module is not changed.
   level. `relationships_for_persons` can filter the allowlisted levels in SQL
   before `limit`; unclassified rows are included only when the caller explicitly
   asks for them.
-- Events still have **no sensitivity column**; their
-  `Connection.sensitivity_level` is `None`, which means *unclassified*, and must
-  never be read as `low`.
+- Events carry a nullable `sensitivity_level` (S4.1). A stored `NULL` means
+  *unclassified*, never `low`; the reader propagates the stored level to every
+  event-participant `Connection`. `event_participants_for_persons` accepts an
+  optional `sensitivity_levels` allowlist applied in SQL before `limit`, plus
+  `include_unclassified=True` to explicitly include `NULL` rows.
+  `connections_for_persons` exposes the same pair as
+  `event_sensitivity_levels` / `event_include_unclassified`.
 - Relational fact links carry a nullable `sensitivity_level` (S2). A stored
   `NULL` means *unclassified*, never `low`; the reader propagates the stored
   level to the `Connection` and can filter allowlisted levels in SQL before
   `limit`.
+- Media rows also carry a nullable `sensitivity_level` (S4.1), but media is not
+  part of the B1 relational graph and must not be added to it: there is no
+  `ConnectionKind` for media and no media read in `RelationalReader`.
 
 ### Relationship sensitivity (S1)
 
@@ -152,11 +160,14 @@ never silently labels a relationship `low`:
 - a classified level is propagated and can be filtered before limits;
 - `NULL` is excluded from a classified allowlist unless explicitly included;
 - the level is only a classification, not a global protection mechanism.
-  Conversational integration, fact/event classification and per-profile
-  isolation remain pending (see `docs/relationship-sensitivity-s1.md`).
+  Conversational integration and per-profile isolation remain pending (see
+  `docs/relationship-sensitivity-s1.md`).
 
-The same unclassified status still applies to events; relational fact links
-were classified in S2 (see `docs/fact-sensitivity-s2.md`).
+Relational fact links were classified in S2 (`docs/fact-sensitivity-s2.md`).
+Events and media were classified in S4.1
+(`docs/event-media-sensitivity-s4-1.md`); events now propagate their stored
+level into `Connection.sensitivity_level`, while media stays outside the
+relational graph.
 
 ### Provenance
 

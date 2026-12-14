@@ -3,7 +3,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.domain.enums import EventStatus
+from app.domain.enums import EventStatus, SensitivityLevel
 
 
 class EventPersonCreate(BaseModel):
@@ -17,8 +17,23 @@ class EventCreate(BaseModel):
     start_at: datetime
     end_at: datetime | None = None
     status: EventStatus = EventStatus.planned
+    sensitivity_level: SensitivityLevel | None = None
     source_id: uuid.UUID | None = None
     people: list[EventPersonCreate] = Field(default_factory=list)
+
+
+class EventSensitivityUpdate(BaseModel):
+    """Change only an event's sensitivity classification.
+
+    The field is **required but nullable**: omitting it fails validation,
+    ``null`` revokes the classification back to *unclassified* (``NULL``) and
+    ``low``/``medium``/``high`` set that exact level. Extra fields are rejected
+    so title, dates, status, people and provenance cannot be changed here.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    sensitivity_level: SensitivityLevel | None
 
 
 class EventPersonRead(BaseModel):
@@ -37,6 +52,7 @@ class EventRead(BaseModel):
     start_at: datetime
     end_at: datetime | None
     status: EventStatus
+    sensitivity_level: SensitivityLevel | None
     source_id: uuid.UUID | None
     created_at: datetime
     people: list[EventPersonRead] = Field(default_factory=list)

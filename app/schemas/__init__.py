@@ -12,10 +12,23 @@ from app.schemas.claim import (
     ClaimGroupResolve,
     ClaimRead,
 )
+from app.schemas.event import (
+    EventCreate,
+    EventPersonCreate,
+    EventPersonRead,
+    EventRead,
+    EventSensitivityUpdate,
+)
 from app.schemas.fact import FactCreate, FactRead, FactSensitivityUpdate
 from app.schemas.instance_identity import InstanceIdentityBind, InstanceIdentityRead
 from app.schemas.knowledge_gap import KnowledgeGapRead, KnowledgeGapStatusUpdate
-from app.schemas.media import MediaCreate, MediaPersonCreate, MediaPersonRead, MediaRead
+from app.schemas.media import (
+    MediaCreate,
+    MediaPersonCreate,
+    MediaPersonRead,
+    MediaRead,
+    MediaSensitivityUpdate,
+)
 from app.schemas.memory import (
     MemoryCreate,
     MemoryPersonCreate,
@@ -53,6 +66,11 @@ __all__ = [
     "ClaimRead",
     "ConversationProfileCreate",
     "ConversationProfileRead",
+    "EventCreate",
+    "EventPersonCreate",
+    "EventPersonRead",
+    "EventRead",
+    "EventSensitivityUpdate",
     "FactCreate",
     "FactRead",
     "FactSensitivityUpdate",
@@ -65,6 +83,7 @@ __all__ = [
     "MediaPersonCreate",
     "MediaPersonRead",
     "MediaRead",
+    "MediaSensitivityUpdate",
     "MemoryCreate",
     "MemoryPersonCreate",
     "MemoryPersonRead",

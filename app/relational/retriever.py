@@ -165,10 +165,10 @@ class AuthorizedScope:
     evidence.
 
     ``allow_unclassified`` is a **laboratory/test-only** switch, not a product
-    mechanism. Relationships and facts carry a nullable ``sensitivity_level``
-    whose stored ``NULL`` means *unclassified*; events still have no sensitivity
-    column, so their ``Connection.sensitivity_level`` is ``None``. ``None`` is
-    never treated as ``low``. When
+    mechanism. Relationships, facts and events carry a nullable
+    ``sensitivity_level`` whose stored ``NULL`` means *unclassified*; a
+    ``Connection`` for any of them exposes that stored level. ``None`` is never
+    treated as ``low``. When
     ``allow_unclassified`` is ``False`` (the production-safe default) such a hop
     or fact is blocked with ``unclassified_sensitivity``. A lab/test caller may
     set it to ``True`` to explicitly authorize unclassified evidence; the result
@@ -915,6 +915,11 @@ class RelationalRetriever:
             connections.extend(rows)
             truncated = truncated or memory_truncated
         if domain in (ParticipantDomain.event, ParticipantDomain.both):
+            # Event sensitivity is classified in memory (in
+            # ``_classify_connection``) exactly like relationships and facts:
+            # the B2 report must keep blocked-event diagnostics, so the
+            # reader's SQL-level event sensitivity filter is deliberately not
+            # applied here.
             effective_event_statuses = self._effective_event_statuses(query)
             if query.scope.explore_withheld:
                 event_statuses: tuple[str, ...] = tuple(

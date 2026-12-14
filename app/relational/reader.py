@@ -5,11 +5,11 @@ resolves names or aliases, never routes intents and never expands recursively.
 Callers pass explicit person ids that their own layer already authorized; the
 reader returns one typed hop for those anchors.
 
-Relationships and relational facts now carry a nullable ``sensitivity_level``.
-A stored ``NULL`` is *unclassified* and is never coerced to ``low``. The reader
-propagates the stored level onto every projected :class:`Connection` and can
-filter it in SQL before ``limit``; unclassified rows are only included on an
-explicit request.
+Relationships, relational facts and events now carry a nullable
+``sensitivity_level``. A stored ``NULL`` is *unclassified* and is never coerced
+to ``low``. The reader propagates the stored level onto every projected
+:class:`Connection` and can filter it in SQL before ``limit``; unclassified rows
+are only included on an explicit request.
 
 All queries are plain SQLAlchemy ``select`` statements built from the existing
 models, so they run unchanged on SQLite (tests) and PostgreSQL. The only
@@ -392,16 +392,25 @@ class RelationalReader:
         person_ids: Iterable[uuid.UUID],
         *,
         include_event_statuses: Collection[EventStatus] | None = None,
+        sensitivity_levels: Collection[SensitivityLevel] | None = None,
+        include_unclassified: bool = False,
         roles: Collection[str] | None = None,
         target_person_ids: Collection[uuid.UUID] | None = None,
         limit: int | None = None,
     ) -> list[Connection]:
         """Other participants of every event that includes each anchor.
 
-        Event lifecycle state is preserved as-is. Events have no sensitivity
-        column, so ``sensitivity_level`` is ``None`` (unclassified), never
-        assumed low. ``roles`` filters ``EventPerson.role`` in SQL before
-        ``limit``.
+        Event lifecycle state is preserved as-is and every ``Connection``
+        carries the stored ``Event.sensitivity_level`` (or ``None`` when
+        unclassified).
+
+        ``sensitivity_levels`` is an optional allowlist of classified levels,
+        applied in SQL **before** ``limit`` so an excluded row never consumes a
+        slot. A stored ``NULL`` is *unclassified*, never ``low``: it is excluded
+        unless ``include_unclassified`` is explicitly ``True``. When
+        ``sensitivity_levels`` is ``None`` no level restriction is applied and
+        unclassified rows are returned as-is. ``roles`` filters
+        ``EventPerson.role`` in SQL before ``limit``.
         """
         ids = _unique_person_ids(person_ids)
         if not ids:
@@ -434,6 +443,7 @@ class RelationalReader:
                 other.role.label("role"),
                 Event.id,
                 Event.status,
+                Event.sensitivity_level,
                 Event.source_id,
                 Source.source_type,
             )
@@ -451,6 +461,16 @@ class RelationalReader:
         )
         if statuses is not None:
             stmt = stmt.where(Event.status.in_(statuses))
+        if sensitivity_levels is not None:
+            allowed_levels = tuple(sensitivity_levels)
+            level_predicate = Event.sensitivity_level.in_(allowed_levels)
+            if include_unclassified:
+                level_predicate = or_(
+                    level_predicate,
+                    Event.sensitivity_level.is_(None),
+                )
+            # Applied before ``limit`` so excluded rows never consume a slot.
+            stmt = stmt.where(level_predicate)
         if role_filter is not None:
             stmt = stmt.where(other.role.in_(role_filter))
         if target_filter is not None:
@@ -473,7 +493,7 @@ class RelationalReader:
                 backing_record_id=row.id,
                 provenance_source_id=row.source_id,
                 provenance_source_type=_source_type(row.source_type),
-                sensitivity_level=None,
+                sensitivity_level=row.sensitivity_level,
             )
             for row in rows
         ]
@@ -593,6 +613,8 @@ class RelationalReader:
         memory_max_sensitivity: SensitivityLevel = SensitivityLevel.low,
         memory_statuses: Collection[MemoryStatus] | None = None,
         event_statuses: Collection[EventStatus] | None = None,
+        event_sensitivity_levels: Collection[SensitivityLevel] | None = None,
+        event_include_unclassified: bool = False,
         roles: Collection[str] | None = None,
         target_person_ids: Collection[uuid.UUID] | None = None,
         relational_fact_types: Collection[str] | None = None,
@@ -633,6 +655,8 @@ class RelationalReader:
             await self.event_participants_for_persons(
                 ids,
                 include_event_statuses=event_statuses,
+                sensitivity_levels=event_sensitivity_levels,
+                include_unclassified=event_include_unclassified,
                 roles=roles,
                 target_person_ids=target_person_ids,
             )

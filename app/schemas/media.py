@@ -3,7 +3,7 @@ from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.domain.enums import MediaType
+from app.domain.enums import MediaType, SensitivityLevel
 
 
 class MediaPersonCreate(BaseModel):
@@ -25,8 +25,23 @@ class MediaCreate(BaseModel):
     description: str | None = None
     approx_date: date | None = None
     place_text: str | None = Field(default=None, max_length=500)
+    sensitivity_level: SensitivityLevel | None = None
     source_id: uuid.UUID | None = None
     people: list[MediaPersonCreate] = Field(default_factory=list)
+
+
+class MediaSensitivityUpdate(BaseModel):
+    """Change only a media row's sensitivity classification.
+
+    The field is **required but nullable**: omitting it fails validation,
+    ``null`` revokes the classification back to *unclassified* (``NULL``) and
+    ``low``/``medium``/``high`` set that exact level. Extra fields are rejected
+    so media metadata, storage path, dates, people and provenance are preserved.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    sensitivity_level: SensitivityLevel | None
 
 
 class MediaPersonRead(BaseModel):
@@ -47,6 +62,7 @@ class MediaRead(BaseModel):
     description: str | None
     approx_date: date | None
     place_text: str | None
+    sensitivity_level: SensitivityLevel | None
     source_id: uuid.UUID | None
     created_at: datetime
     people: list[MediaPersonRead] = Field(default_factory=list)
