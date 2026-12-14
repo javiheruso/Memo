@@ -54,6 +54,18 @@ class PersonRepository(SQLRepository[Person]):
             commit=commit,
         )
 
+    async def list_ids(self) -> frozenset[uuid.UUID]:
+        """Return every stored person id as an explicit immutable set.
+
+        Runs ``SELECT Person.id`` only, without loading person content or
+        aliases. The cost is O(n) over the persons table using its existing
+        primary key; the caller recomputes it per operation and no persistent
+        cache is kept here.
+        """
+        stmt = select(Person.id)
+        result = await self._session.execute(stmt)
+        return frozenset(result.scalars())
+
     async def set_primary_media(
         self, person_id: uuid.UUID, media_id: uuid.UUID | None
     ) -> Person | None:
