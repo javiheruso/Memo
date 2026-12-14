@@ -9,6 +9,7 @@
 </p>
 
 <form method="post" action="/admin/onboarding">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <button type="submit">Iniciar onboarding</button>
 </form>
 

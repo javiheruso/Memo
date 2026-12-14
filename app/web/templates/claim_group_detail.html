@@ -72,6 +72,7 @@
   </select>
   <label><input type="checkbox" name="confirm_opposite_polarity" style="width:auto;"> Confirmar fusión de polaridad opuesta</label>
   <p class="muted">Marca esta opción solo cuando fusionas intencionalmente una redacción negada en un superviviente no negado (o viceversa).</p>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <button type="submit">Fusionar en el grupo seleccionado</button>
 </form>
 {% elif group.status.value == "ignored" %}
@@ -93,6 +94,7 @@
         </select>
         <label>Nota de resolución</label>
         <textarea name="resolution_note" rows="3" placeholder="Nota opcional para el registro de auditoría">{{ group.resolution_note or "" }}</textarea>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <button type="submit">Aplicar</button>
       </form>
     </fieldset>
@@ -133,6 +135,7 @@
         </select>
         <label>Notas</label>
         <textarea name="notes" rows="2"></textarea>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <button type="submit">Materializar como hecho</button>
       </form>
     </fieldset>
@@ -178,6 +181,7 @@
         </select>
         <label>Rol</label>
         <input name="person_role">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <button type="submit">Materializar como recuerdo</button>
       </form>
     </fieldset>

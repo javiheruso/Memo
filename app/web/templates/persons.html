@@ -18,6 +18,7 @@
             <div class="muted">{{ media_labels.get(person.primary_media_id, "—") }}</div>
             {% endif %}
             <form method="post" action="/admin/persons/{{ person.id }}/primary-media">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
               <select name="media_id">
                 <option value="">— ninguna —</option>
                 {% for option in media_options %}
@@ -41,6 +42,7 @@
     <fieldset>
       <legend>Crear persona</legend>
       <form method="post" action="/admin/persons">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <label>Nombre</label>
         <input name="first_name" required>
         <label>Apellido</label>

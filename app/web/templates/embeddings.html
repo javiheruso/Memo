@@ -17,6 +17,7 @@
 </p>
 
 <form method="post" action="/admin/embeddings/backfill">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <button type="submit" {% if not supports_vector_search %}disabled title="Requiere PostgreSQL (pgvector)"{% endif %}>
     Regenerar embeddings
   </button>

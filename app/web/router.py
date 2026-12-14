@@ -86,7 +86,9 @@ from app.security import (
     SESSION_TTL_SECONDS,
     admin_auth_enabled,
     cookie_secure,
+    issue_csrf_token,
     issue_session_cookie,
+    require_admin_csrf,
     require_admin_ui,
     verify_password,
 )
@@ -136,7 +138,7 @@ router = APIRouter(
     prefix="/admin",
     tags=["admin-ui"],
     include_in_schema=False,
-    dependencies=[Depends(require_admin_ui)],
+    dependencies=[Depends(require_admin_ui), Depends(require_admin_csrf)],
 )
 
 auth_router = APIRouter(
@@ -156,11 +158,12 @@ KnowledgeGapStatusQuery = Annotated[KnowledgeGapStatus | None, Query()]
 
 
 def _ctx(request: Request, **extra) -> dict:
-    """Template context with the flash-message query params."""
+    """Template context with flash messages and the per-session CSRF token."""
     ctx: dict = {
         "message": request.query_params.get("message"),
         "error": request.query_params.get("error"),
         "auth_enabled": admin_auth_enabled(),
+        "csrf_token": issue_csrf_token(request.cookies.get(SESSION_COOKIE_NAME)),
     }
     ctx.update(extra)
     return ctx
@@ -515,6 +518,12 @@ async def login_page(request: Request) -> HTMLResponse:
 
 @auth_router.post("/login")
 async def login(request: Request) -> RedirectResponse:
+    """Exchange the admin password for a signed session cookie.
+
+    Login is intentionally exempt from CSRF validation: it runs before any
+    admin session cookie exists and it only establishes that cookie, so there
+    is no session-bound token to require yet.
+    """
     if not admin_auth_enabled():
         return RedirectResponse(url="/admin", status_code=303)
     form = await request.form()
@@ -536,7 +545,7 @@ async def login(request: Request) -> RedirectResponse:
     return response
 
 
-@auth_router.post("/logout")
+@auth_router.post("/logout", dependencies=[Depends(require_admin_csrf)])
 async def logout() -> RedirectResponse:
     response = RedirectResponse(url="/admin/login", status_code=303)
     response.delete_cookie(SESSION_COOKIE_NAME, path="/")

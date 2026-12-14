@@ -42,6 +42,7 @@
           <option value="{{ fact.id }}">{{ fact.value_text or fact.id }}</option>
           {% endfor %}
         </select>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <button type="submit">Aplicar</button>
       </form>
     </fieldset>
@@ -82,6 +83,7 @@
         </select>
         <label>Notas</label>
         <textarea name="notes" rows="2"></textarea>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <button type="submit">Materializar como hecho</button>
       </form>
     </fieldset>
@@ -127,6 +129,7 @@
         </select>
         <label>Rol</label>
         <input name="person_role">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <button type="submit">Materializar como recuerdo</button>
       </form>
     </fieldset>

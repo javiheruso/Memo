@@ -37,11 +37,14 @@ from app.core.config import settings
 
 SESSION_COOKIE_NAME = "memo_admin_session"
 SESSION_TTL_SECONDS = 12 * 60 * 60
+CSRF_FORM_FIELD = "csrf_token"
 CHAT_SESSION_COOKIE_NAME = "memo_chat_session"
 CHAT_CONVERSATION_COOKIE_NAME = "memo_chat_conversation"
 _DEV_CHAT_SESSION_KEY_ID = "development"
 _DEV_CHAT_SESSION_SECRET = "memo-development-chat-session-secret"
 _LOGIN_URL = "/admin/login"
+_CSRF_TOKEN_DOMAIN = "memo-admin-csrf|v1"
+_SAFE_HTTP_METHODS = frozenset({"GET", "HEAD", "OPTIONS", "TRACE"})
 
 
 class LoginRequired(Exception):
@@ -107,6 +110,57 @@ def validate_session_cookie(value: str | None) -> bool:
         return False
     expected = _sign(settings.admin_password, f"memo-admin-session|{expiry}")
     return _constant_time_eq(signature, expected)
+
+
+def _csrf_token_signature(session_cookie: str) -> str:
+    return _sign(settings.admin_password, f"{_CSRF_TOKEN_DOMAIN}|{session_cookie}")
+
+
+def issue_csrf_token(session_cookie: str | None) -> str:
+    """Build a CSRF token bound to a valid admin session cookie.
+
+    The HMAC uses a domain separator distinct from the session-cookie
+    signature, so a token cannot be confused with the cookie signature and a
+    token minted for one session is rejected for any other session. Returns an
+    empty string when auth is disabled or the cookie is not valid.
+    """
+    if not admin_auth_enabled() or not session_cookie:
+        return ""
+    if not validate_session_cookie(session_cookie):
+        return ""
+    return _csrf_token_signature(session_cookie)
+
+
+def validate_csrf_token(session_cookie: str | None, token: str | None) -> bool:
+    """Verify a CSRF token in constant time against a valid session cookie."""
+    if not admin_auth_enabled() or not session_cookie or not token:
+        return False
+    if not validate_session_cookie(session_cookie):
+        return False
+    expected = _csrf_token_signature(session_cookie)
+    return _constant_time_eq(token, expected)
+
+
+async def require_admin_csrf(request: Request) -> None:
+    """Require a valid CSRF token for unsafe admin UI requests.
+
+    Fail-open only when admin authentication is disabled. When auth is on,
+    missing/invalid session auth raises ``LoginRequired`` before the token is
+    checked so browsers keep the login redirect instead of receiving a bare
+    403. Login itself is exempt: it runs before a session cookie exists and is
+    what establishes the cookie this token is bound to.
+    """
+    if not admin_auth_enabled():
+        return
+    require_admin_ui(request)
+    if request.method.upper() in _SAFE_HTTP_METHODS:
+        return
+    form = await request.form()
+    token = form.get(CSRF_FORM_FIELD)
+    if not isinstance(token, str) or not validate_csrf_token(
+        request.cookies.get(SESSION_COOKIE_NAME), token
+    ):
+        raise HTTPException(status_code=403, detail="CSRF token missing or invalid")
 
 
 def _active_chat_session_key() -> tuple[str, str]:
@@ -281,20 +335,24 @@ def _unauthorized() -> HTTPException:
 __all__ = [
     "CHAT_CONVERSATION_COOKIE_NAME",
     "CHAT_SESSION_COOKIE_NAME",
+    "CSRF_FORM_FIELD",
     "SESSION_COOKIE_NAME",
     "SESSION_TTL_SECONDS",
     "LoginRequired",
     "admin_auth_enabled",
     "cookie_secure",
     "issue_chat_session_cookie",
+    "issue_csrf_token",
     "issue_session_cookie",
     "read_chat_conversation_id",
     "read_chat_session_id",
     "require_admin_api",
+    "require_admin_csrf",
     "require_admin_ui",
     "resolve_chat_session_id",
     "set_chat_conversation_cookie",
     "set_chat_session_cookie",
+    "validate_csrf_token",
     "validate_session_cookie",
     "verify_password",
 ]

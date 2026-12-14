@@ -34,6 +34,7 @@
     <fieldset>
       <legend>Crear multimedia</legend>
       <form method="post" action="/admin/media">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <label>Tipo</label>
         <select name="media_type" required>
           {% for item in media_type_options %}

@@ -48,6 +48,7 @@
   <a href="/docs">Documentación de la API</a>
   {% if auth_enabled %}
   <form action="/admin/logout" method="post" style="display:inline; margin-left:16px;">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <button type="submit" style="margin:0; padding:2px 10px; font-size:14px;">Cerrar sesión</button>
   </form>
   {% endif %}

@@ -61,6 +61,7 @@
         <p class="muted">El revisor es quien administra este onboarding y confirma el consentimiento.</p>
       </div>
     </div>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <button type="submit" {% if row.status.value != "draft" %}disabled{% endif %}>Guardar borrador</button>
   </form>
 </fieldset>
@@ -77,6 +78,7 @@
         <td>{{ item.permission_note or "—" }}</td>
         <td>
           <form method="post" action="/admin/onboarding/{{ row.id }}/entries/contributors/{{ loop.index0 }}/remove">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <button type="submit" {% if row.status.value != "draft" %}disabled{% endif %}>Quitar</button>
           </form>
         </td>
@@ -99,6 +101,7 @@
         <input name="permission_note" placeholder="Aportar datos, revisar contenido...">
       </div>
     </div>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <button type="submit" {% if row.status.value != "draft" %}disabled{% endif %}>Añadir contribuyente</button>
   </form>
 </fieldset>
@@ -116,6 +119,7 @@
         <td>{{ "sí" if topic.consent_review_required else "no" }}</td>
         <td>
           <form method="post" action="/admin/onboarding/{{ row.id }}/entries/sensitive_topics/{{ loop.index0 }}/remove">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <button type="submit" {% if row.status.value != "draft" %}disabled{% endif %}>Quitar</button>
           </form>
         </td>
@@ -133,6 +137,7 @@
     <label>Disparadores (separados por comas)</label>
     <input name="triggers">
     <label><input type="checkbox" name="consent_review_required"> Requiere revisión de consentimiento</label>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <button type="submit" {% if row.status.value != "draft" %}disabled{% endif %}>Añadir tema sensible</button>
   </form>
 </fieldset>
@@ -149,6 +154,7 @@
         <td>{{ item.description or "—" }}</td>
         <td>
           <form method="post" action="/admin/onboarding/{{ row.id }}/entries/sources/{{ loop.index0 }}/remove">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <button type="submit" {% if row.status.value != "draft" %}disabled{% endif %}>Quitar</button>
           </form>
         </td>
@@ -175,6 +181,7 @@
         <input name="description" placeholder="Javi, hijo">
       </div>
     </div>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <button type="submit" {% if row.status.value != "draft" %}disabled{% endif %}>Añadir fuente</button>
   </form>
 </fieldset>
@@ -193,6 +200,7 @@
         <td>{{ item.source_key or "—" }}</td>
         <td>
           <form method="post" action="/admin/onboarding/{{ row.id }}/entries/people/{{ loop.index0 }}/remove">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <button type="submit" {% if row.status.value != "draft" %}disabled{% endif %}>Quitar</button>
           </form>
         </td>
@@ -236,6 +244,7 @@
         </select>
       </div>
     </div>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <button type="submit" {% if row.status.value != "draft" %}disabled{% endif %}>Añadir persona</button>
   </form>
 </fieldset>
@@ -254,6 +263,7 @@
         <td>{{ item.source_key }}</td>
         <td>
           <form method="post" action="/admin/onboarding/{{ row.id }}/entries/facts/{{ loop.index0 }}/remove">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <button type="submit" {% if row.status.value != "draft" %}disabled{% endif %}>Quitar</button>
           </form>
         </td>
@@ -295,6 +305,7 @@
         </select>
       </div>
     </div>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <button type="submit" {% if row.status.value != "draft" %}disabled{% endif %}>Añadir hecho</button>
   </form>
 </fieldset>
@@ -313,6 +324,7 @@
         <td>{{ item.people_keys | join(", ") or "—" }}</td>
         <td>
           <form method="post" action="/admin/onboarding/{{ row.id }}/entries/memories/{{ loop.index0 }}/remove">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <button type="submit" {% if row.status.value != "draft" %}disabled{% endif %}>Quitar</button>
           </form>
         </td>
@@ -352,6 +364,7 @@
         </select>
       </div>
     </div>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <button type="submit" {% if row.status.value != "draft" %}disabled{% endif %}>Añadir recuerdo</button>
   </form>
 </fieldset>
@@ -365,6 +378,7 @@
     <input name="never_do" value="{{ draft.preferences.never_do | join(', ') }}">
     <label>Estilo conversacional</label>
     <textarea name="conversational_style" rows="3">{{ draft.preferences.conversational_style or '' }}</textarea>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <button type="submit" {% if row.status.value != "draft" %}disabled{% endif %}>Guardar borrador</button>
   </form>
 </fieldset>
@@ -388,6 +402,7 @@
     <input name="confirmed_by" value="{{ draft.reviewer.name }}" required>
     <label>Alcance del consentimiento</label>
     <textarea name="scope" rows="2" required>Activar el perfil conversacional con los datos revisados en este onboarding.</textarea>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <button type="submit">Registrar consentimiento</button>
   </form>
   {% endif %}
@@ -404,6 +419,7 @@
     existía, quedará inactivo.
   </p>
   <form method="post" action="/admin/onboarding/{{ row.id }}/activate">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <button type="submit">Activar perfil conversacional</button>
   </form>
   {% else %}

@@ -41,6 +41,7 @@
       </td>
       <td>
         <form method="post" action="/admin/relationships/{{ relationship.id }}/status">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <label for="relationship-status-{{ relationship.id }}">Nuevo estado</label>
           <select id="relationship-status-{{ relationship.id }}" name="status" required>
             {% for item in relationship_status_options %}

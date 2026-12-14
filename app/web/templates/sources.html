@@ -27,6 +27,7 @@
     <fieldset>
       <legend>Crear fuente</legend>
       <form method="post" action="/admin/sources">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <label>Tipo</label>
         <select name="source_type" required>
           {% for item in source_type_options %}

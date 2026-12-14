@@ -29,6 +29,7 @@
     <fieldset>
       <legend>Crear hecho</legend>
       <form method="post" action="/admin/facts">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <label>Persona protagonista</label>
         <select name="subject_person_id" required>
           <option value="">— seleccionar —</option>

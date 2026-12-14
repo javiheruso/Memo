@@ -33,6 +33,7 @@
     <fieldset>
       <legend>Crear recuerdo</legend>
       <form method="post" action="/admin/memories">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <label>Título</label>
         <input name="title">
         <label>Narración</label>

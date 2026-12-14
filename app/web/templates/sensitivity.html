@@ -98,6 +98,7 @@
       </td>
       <td>
         <form method="post" action="{{ form_prefixes[item.kind.value] }}/{{ item.id }}/sensitivity">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <label for="sensitivity-{{ item.kind.value }}-{{ item.id }}">Nueva sensibilidad</label>
           <select id="sensitivity-{{ item.kind.value }}-{{ item.id }}" name="sensitivity_level">
             {% for choice in sensitivity_choices %}
@@ -135,6 +136,7 @@
     aplicación masiva queda pospuesta.
   </p>
   <form method="post" action="/admin/sensitivity/evaluate">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <label for="evaluate-kind">Tipo</label>
     <select id="evaluate-kind" name="kind" required>
       {% for option in kind_options if option.value %}
@@ -198,6 +200,7 @@
       <td><span class="badge">{{ memory.memory_status.value }}</span></td>
       <td>
         <form method="post" action="/admin/memories/{{ memory.id }}/status">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <label for="memory-status-{{ memory.id }}">Nuevo estado del recuerdo</label>
           <select id="memory-status-{{ memory.id }}" name="status" required>
             {% for choice in memory_status_review_choices %}

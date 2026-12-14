@@ -21,6 +21,7 @@
   <h1>Memo Admin</h1>
   <p class="muted">Introduce la contraseña de administración para continuar.</p>
   {% if error %}<div class="flash err">{{ error }}</div>{% endif %}
+  {# Login is exempt from CSRF: it runs before the session cookie exists and only establishes it. #}
   <form method="post" action="/admin/login">
     <label for="password">Contraseña</label>
     <input type="password" id="password" name="password" autofocus required>

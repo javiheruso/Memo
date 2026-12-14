@@ -18,6 +18,7 @@
 </div>
 
 <form method="post" action="/admin/identity/bind">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <label for="subject_person_id">Persona asistida</label>
   <select id="subject_person_id" name="subject_person_id" required>
     <option value="">— Selecciona una persona —</option>

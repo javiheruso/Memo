@@ -474,8 +474,8 @@ Authenticated sensitivity administration (S4.2) reuses the existing strict
 The `/admin/sensitivity` page exposes inline classification forms (with Spanish
 Baja/Media/Alta/Sin clasificar labels and explicit revocation), pending
 counters/filters/pagination, the read-only batch preview and the independent
-memory candidate review. It uses the same admin auth as the rest of the
-admin surface. See
+memory candidate review. It uses the same admin auth and per-session CSRF
+protection as the rest of the admin surface. See
 [`docs/admin-sensitivity-classification-s4-2.md`](docs/admin-sensitivity-classification-s4-2.md).
 
 ## Fictional onboarding-demo importer
@@ -538,6 +538,13 @@ How it stays small:
 - The cookie is an HMAC-SHA256-signed expiry timestamp keyed with the admin
   password (stdlib `hmac`); no new dependencies.
 - The bearer token *is* the password, compared in constant time.
+- Unsafe admin UI requests (any non-`GET`/`HEAD`/`OPTIONS`/`TRACE` method,
+  including `POST /admin/logout`) require a per-session `csrf_token` hidden in
+  every admin POST form. It is an HMAC-SHA256 over the signed session cookie
+  with a separate domain separator, compared in constant time and bound to that
+  exact session cookie. `/admin/login` is exempt because it runs before a
+  session cookie exists and only establishes that cookie; the bearer JSON API
+  is unchanged and does not use CSRF tokens.
 - Auth is enforced through shared dependencies (`app/security.py`) mounted on
   both routers, so the two surfaces can never drift apart.
 - Fail-open is limited to `MEMO_ENVIRONMENT=development`; any other
@@ -555,8 +562,11 @@ Accepted limitations for this slice:
 
 - Cookies are HTTP-only and SameSite=Lax but not `Secure` (so the login works
   over plain `http` locally); use TLS in any real deployment.
-- Login/logout and admin form posts have no CSRF token — fine for a
-  single-operator local tool, not for multi-user deployment.
+- CSRF tokens protect unsafe admin UI requests when cookie auth is enabled.
+  `/admin/login` stays exempt by design because it precedes the session cookie,
+  and the bearer API does not use CSRF tokens. The surface is still a single
+  shared password without per-user audit or login rate limiting — fine for a
+  single-operator local tool, not a multi-user public deployment.
 - The bearer token is the raw password, so it is only as safe as the transport
   and wherever you paste it.
 
@@ -1324,8 +1334,9 @@ not need a compound Docker Command:
 - Admin auth fails closed outside `development`: production startup requires
   `MEMO_ADMIN_PASSWORD` and a separate `MEMO_CHAT_SESSION_SECRET`, and Compose
   requires `POSTGRES_PASSWORD` explicitly.
-- The admin credential is a single shared password with no per-user audit,
-  no CSRF tokens, and no login rate limiting — adequate for a local/single
+- The admin credential is a single shared password with no per-user audit
+  and no login rate limiting; the signed-cookie admin UI adds per-session CSRF
+  tokens for unsafe requests, but this remains adequate for a local/single
   operator, not a multi-user public service.
 - Public chat-session signing uses its own key, so a public endpoint can never
   produce admin-credential HMACs. Rotate it with

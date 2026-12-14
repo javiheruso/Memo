@@ -86,8 +86,12 @@ changes only `memory_status`.
   `/admin/sensitivity`.
 
 The UI uses the same repository/service/schema paths as the JSON API and the
-existing authentication (`require_admin_ui`). When `MEMO_ADMIN_PASSWORD` is
-unset, admin UI auth stays fail-open.
+existing authentication (`require_admin_ui`). Admin UI unsafe requests,
+including `POST /admin/logout`, also require the per-session CSRF token that
+`_ctx` injects into every admin POST form; `/admin/login` is exempt because it
+runs before the session cookie the token is bound to, and the bearer JSON API
+is unchanged. When `MEMO_ADMIN_PASSWORD` is unset, admin UI auth and CSRF stay
+fail-open.
 
 ## Boundaries and non-goals
 
@@ -120,6 +124,7 @@ on touched files are run separately.
 - [x] Explicit memory status primitive/schema preserves sensitivity and never auto-promotes.
 - [x] `/admin/sensitivity` UI, navigation, counters, filters, pagination, inline forms, batch preview, memory review and dashboard count/link.
 - [x] Tests cover auth, API, UI, memory isolation and no chat writes.
+- [x] Admin UI POST forms carry the per-session CSRF token; logout requires it and login remains exempt and documented.
 - [x] No models, migrations, S1/S2/S4.1 contracts, chat, onboarding, retrieval or enforcement changed.
 
 ## Next step

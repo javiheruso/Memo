@@ -58,6 +58,7 @@
     Francisco/Paco, María, Javi, Luisa, relaciones, hechos, recuerdos y multimedia). Solo se carga
     cuando la base de datos está vacía; si ya existen personas, la operación se rechaza.</p>
   <form action="/admin/seed" method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <button type="submit">Cargar datos de ejemplo</button>
   </form>
 </fieldset>
