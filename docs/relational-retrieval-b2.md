@@ -289,8 +289,10 @@ examined evidence unit) but never enters the consumable authorized result.
 
 ### Sensitivity: unclassified is never low
 
-Relationships, events and relational-fact links have no sensitivity column, so
-`Connection.sensitivity_level` is `None`. B2 preserves `None` as
+Before S1, relationships and relational-fact links had no sensitivity column;
+after S1 relationships carry a nullable `relationships.sensitivity_level`.
+Facts and events still have **no** sensitivity column, so their
+`Connection.sensitivity_level` remains `None`. B2 preserves `None` as
 **unclassified** and never relabels it `low`.
 
 - With the production-safe default `allow_unclassified=False`, an unclassified
@@ -300,8 +302,16 @@ Relationships, events and relational-fact links have no sensitivity column, so
   recorded as unclassified (`sensitivity=None`,
   `sensitivity_classified=False`).
 
-This is the honest schema-gap behavior: B2 does not pretend a relationship is
-low-risk because the column is missing.
+This is the honest schema-gap behavior: B2 does not pretend a fact or event is
+low-risk because the column is missing, and a `NULL` relationship is
+unclassified rather than low.
+
+> **S1 update (relationship classification).** S1 adds a nullable
+> `relationships.sensitivity_level` reusing the existing `SensitivityLevel`
+> (`low`/`medium`/`high`), with `NULL` still meaning *unclassified*. The B2
+> cases in this document are unchanged: the shared seed relationships are still
+> unclassified, so their results are identical. Facts and events remained
+> unclassified in S1. See `docs/relationship-sensitivity-s1.md`.
 
 ### Trust
 
@@ -523,9 +533,10 @@ the redaction traversal.
 
 ## Closing the sensitivity gap: A/B/C
 
-Today the schema classifies `memories.sensitivity_level` but has no
-`relationships.sensitivity_level`, no event sensitivity and no fact sensitivity.
-The B1/B2 contract surfaces this instead of hiding it.
+At the time of the B2 experiment the schema classified `memories.sensitivity_level`
+but had no `relationships.sensitivity_level`, no event sensitivity and no fact
+sensitivity. The B1/B2 contract surfaces this instead of hiding it. S1 later
+added the nullable relationship column; see the S1 note below.
 
 ### A — current behavior
 
@@ -567,6 +578,13 @@ This is a proposal only; no policy or migration is changed here.
 
 - Advantages: a real, auditable classification; safe default plus recoverable
   recall; same policy surface for memories, relationships, events and facts.
+
+> **S1 partial implementation.** S1 implements step 3 for relationships only:
+> the column, the reversible migration with no backfill, the reader propagation
+> and the internal modification primitive. Facts, events, global protection and
+> conversational integration remain out of scope. See
+> `docs/relationship-sensitivity-s1.md` for the exact boundary and the S2
+> proposal.
 - Risks: a large human-review/backfill effort; classification drift; a migration
   and index cost; deciding who may classify what; false precision if the
   taxonomy is too coarse.

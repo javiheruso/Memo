@@ -63,6 +63,7 @@ from app.relational.connections import (
     dedupe_connections,
 )
 from app.relational.reader import RelationalReader
+from app.relational.sensitivity import combine_sensitivity
 
 # ``other`` is intentionally never a valid relational path, even if a caller
 # lists it in the requested types. It carries no falsifiable personal meaning.
@@ -861,6 +862,11 @@ class RelationalRetriever:
     ) -> tuple[list[Connection], bool]:
         statuses = tuple(RelationshipStatus) if query.scope.explore_withheld else None
         types = self._effective_relationship_types(query)
+        # The B2 lab intentionally reads the wider relationship set and
+        # classifies sensitivity in memory: its consumable report must still be
+        # able to count blocked evidence even without full diagnostics. The
+        # reader's SQL-level sensitivity filter is available for future product
+        # callers, but using it here would erase the lab's blocked evidence.
         connections = await self._reader.relationships_for_persons(
             person_ids,
             include_statuses=statuses,
@@ -1262,8 +1268,11 @@ class RelationalRetriever:
                 continue
             hops = tuple(_hop_from_connection(connection) for connection in connections)
             evidence = tuple(hop.evidence for hop in hops)
-            levels = [hop.evidence.sensitivity for hop in hops]
-            sensitivity, classified = _combine_sensitivity(levels)
+            # Combine only the evidence that forms this authorized path. The
+            # profile keeps the highest classified level *and* whether any
+            # required evidence is still unclassified, so a mixed path is never
+            # reported as classified only.
+            profile = combine_sensitivity(hop.evidence.sensitivity for hop in hops)
             origin_id = hops[0].origin_person_id
             disposition = (
                 EvidenceDisposition.authorized
@@ -1312,8 +1321,8 @@ class RelationalRetriever:
                         )
                         for hop in hops
                     ),
-                    sensitivity=sensitivity,
-                    sensitivity_classified=classified,
+                    sensitivity=profile.max_classified,
+                    sensitivity_classified=profile.fully_classified,
                     trust=self._trust_from_hops(considered),
                     relevance=(
                         1.0 if disposition is EvidenceDisposition.authorized else 0.0
@@ -1431,8 +1440,24 @@ class RelationalRetriever:
             reasons = (BlockReason.no_data,)
             resolution = TargetResolution.not_found
 
-        levels = [hop_result.sensitivity] + [fact.sensitivity for fact in fact_evidence]
-        sensitivity, classified = _combine_sensitivity(levels)
+        # A related-fact path requires both the relationship hop and the fact
+        # evidence. Combining them keeps ``max_classified`` and
+        # ``has_unclassified`` separately, so a classified hop never promotes a
+        # path whose required fact evidence is still unclassified.
+        #
+        # The hop result already merged its own path evidence: feeding back only
+        # ``hop_result.sensitivity`` would drop its ``has_unclassified`` flag, so
+        # a high hop that shares the path with an unclassified relationship (and
+        # no fact rows) would be misreported as fully classified. Rebuild the
+        # hop's contribution from both stored facts instead.
+        hop_levels: list[SensitivityLevel | None] = []
+        if hop_result.sensitivity is not None:
+            hop_levels.append(hop_result.sensitivity)
+        if not hop_result.sensitivity_classified:
+            hop_levels.append(None)
+        profile = combine_sensitivity(
+            hop_levels + [fact.sensitivity for fact in fact_evidence]
+        )
         trust = self._combine_trust(
             hop_result.trust, self._trust_from_facts(authorized_facts)
         )
@@ -1458,8 +1483,8 @@ class RelationalRetriever:
                     )
                     for fact in fact_evidence
                 ),
-                sensitivity=sensitivity,
-                sensitivity_classified=classified,
+                sensitivity=profile.max_classified,
+                sensitivity_classified=profile.fully_classified,
                 trust=trust,
                 relevance=(
                     1.0

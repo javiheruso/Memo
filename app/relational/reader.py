@@ -125,6 +125,8 @@ class RelationalReader:
         *,
         include_statuses: Collection[RelationshipStatus] | None = None,
         relationship_types: Collection[RelationshipType | str] | None = None,
+        sensitivity_levels: Collection[SensitivityLevel] | None = None,
+        include_unclassified: bool = False,
         target_person_ids: Collection[uuid.UUID] | None = None,
         limit: int | None = None,
     ) -> list[Connection]:
@@ -135,6 +137,14 @@ class RelationalReader:
         explicit audit scope; the stored state is always preserved, never
         re-labelled. ``relationship_types`` is an optional typed filter applied
         in SQL **before** ``limit`` so irrelevant rows never consume a slot.
+        ``sensitivity_levels`` is an optional allowlist of classified levels,
+        also applied in SQL **before** ``limit``. A row with stored ``NULL``
+        sensitivity is *unclassified*, never ``low``: it is excluded unless
+        ``include_unclassified`` is explicitly ``True``. When
+        ``sensitivity_levels`` is ``None`` no level restriction is applied and
+        unclassified rows are returned as-is. Each ``Connection`` carries the
+        stored level (or ``None``) in ``sensitivity_level``.
+
         ``target_person_ids`` is an optional caller-authorized endpoint filter,
         also applied before ``limit``; ``None`` means no target restriction.
 
@@ -178,6 +188,7 @@ class RelationalReader:
                 Relationship.person_b_id,
                 Relationship.relationship_type,
                 Relationship.status,
+                Relationship.sensitivity_level,
                 Relationship.source_id,
                 Source.source_type,
             )
@@ -193,6 +204,16 @@ class RelationalReader:
         )
         if types is not None:
             stmt = stmt.where(Relationship.relationship_type.in_(types))
+        if sensitivity_levels is not None:
+            allowed_levels = tuple(sensitivity_levels)
+            level_predicate = Relationship.sensitivity_level.in_(allowed_levels)
+            if include_unclassified:
+                level_predicate = or_(
+                    level_predicate,
+                    Relationship.sensitivity_level.is_(None),
+                )
+            # Applied before ``limit`` so excluded rows never consume a slot.
+            stmt = stmt.where(level_predicate)
         if target_person_ids is not None:
             targets = _unique_person_ids(target_person_ids)
             if not targets:
@@ -234,7 +255,7 @@ class RelationalReader:
                         backing_record_id=row.id,
                         provenance_source_id=row.source_id,
                         provenance_source_type=provenance,
-                        sensitivity_level=None,
+                        sensitivity_level=row.sensitivity_level,
                     )
                 )
             if row.person_b_id in id_set:
@@ -253,7 +274,7 @@ class RelationalReader:
                         backing_record_id=row.id,
                         provenance_source_id=row.source_id,
                         provenance_source_type=provenance,
-                        sensitivity_level=None,
+                        sensitivity_level=row.sensitivity_level,
                     )
                 )
         return dedupe_connections(connections)

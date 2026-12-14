@@ -34,7 +34,11 @@ from app.schemas.person import (
     PersonPrimaryMediaUpdate,
     PersonRead,
 )
-from app.schemas.relationship import RelationshipCreate, RelationshipRead
+from app.schemas.relationship import (
+    RelationshipCreate,
+    RelationshipRead,
+    RelationshipSensitivityUpdate,
+)
 from app.schemas.source import SourceCreate, SourceRead
 
 __all__ = [
@@ -70,6 +74,7 @@ __all__ = [
     "SensitiveTopicRead",
     "RelationshipCreate",
     "RelationshipRead",
+    "RelationshipSensitivityUpdate",
     "SourceCreate",
     "SourceRead",
     "SourceRef",

@@ -15,7 +15,11 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
 from app.db.types import UTCDateTime
-from app.domain.enums import RelationshipStatus, RelationshipType
+from app.domain.enums import (
+    RelationshipStatus,
+    RelationshipType,
+    SensitivityLevel,
+)
 
 if TYPE_CHECKING:
     from app.models.media import Media
@@ -81,6 +85,14 @@ class Relationship(Base):
             values_callable=lambda values: [item.value for item in values],
         ),
         default=RelationshipStatus.verified,
+    )
+    sensitivity_level: Mapped[SensitivityLevel | None] = mapped_column(
+        Enum(
+            SensitivityLevel,
+            name="sensitivity_level",
+            values_callable=lambda values: [item.value for item in values],
+        ),
+        nullable=True,
     )
     source_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("sources.id"))
     valid_from: Mapped[date | None] = mapped_column(Date)

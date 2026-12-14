@@ -19,6 +19,7 @@ from app.relational.reader import (
     DEFAULT_RELATIONAL_FACT_TYPES,
     RelationalReader,
 )
+from app.relational.sensitivity import SensitivityProfile, combine_sensitivity
 
 __all__ = [
     "DEFAULT_RELATIONAL_FACT_TYPES",
@@ -27,6 +28,8 @@ __all__ = [
     "ConnectionKind",
     "ConnectionStateKind",
     "RelationalReader",
+    "SensitivityProfile",
+    "combine_sensitivity",
     "dedupe_connections",
     "group_connections_by_origin",
 ]

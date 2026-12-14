@@ -3,7 +3,7 @@ import uuid
 from sqlalchemy import or_, select
 from sqlalchemy.orm import selectinload
 
-from app.domain.enums import RelationshipStatus
+from app.domain.enums import RelationshipStatus, SensitivityLevel
 from app.models import Relationship
 from app.repositories.base import SQLRepository
 from app.schemas.relationship import RelationshipCreate
@@ -36,6 +36,7 @@ class RelationshipRepository(SQLRepository[Relationship]):
                 person_b_id=data.person_b_id,
                 relationship_type=data.relationship_type,
                 status=data.status,
+                sensitivity_level=data.sensitivity_level,
                 source_id=data.source_id,
                 valid_from=data.valid_from,
                 valid_to=data.valid_to,
@@ -49,13 +50,41 @@ class RelationshipRepository(SQLRepository[Relationship]):
         """Update only the trust status of an existing relationship.
 
         Returns ``None`` when the id does not exist. Endpoints, relationship
-        type, provenance (``source_id``), validity dates and timestamps are
-        left untouched; the row is reloaded after commit.
+        type, sensitivity classification, provenance (``source_id``), validity
+        dates and timestamps are left untouched; the row is reloaded after
+        commit.
         """
         relationship = await self.get(relationship_id)
         if relationship is None:
             return None
         relationship.status = status
+        await self._session.commit()
+        return await self.get(relationship_id)
+
+    async def set_sensitivity_level(
+        self,
+        relationship_id: uuid.UUID,
+        sensitivity_level: SensitivityLevel | None,
+    ) -> Relationship | None:
+        """Update only the sensitivity classification of a relationship.
+
+        This is the internal modification primitive; no HTTP endpoint calls it.
+
+        ``sensitivity_level`` is a required positional argument on purpose: the
+        caller must choose a value explicitly. Passing ``None`` is an explicit
+        *revoke* that stores ``NULL`` (unclassified); it is never inferred from
+        an omitted argument. Omitting the argument is a ``TypeError``, not a
+        silent write, which mirrors the required-but-nullable update schema.
+
+        Every other domain attribute — trust status, endpoints, relationship
+        type, provenance (``source_id``), validity dates and ``created_at`` — is
+        preserved. ``updated_at`` is the single exception: its ``onupdate``
+        refreshes it on every write. Returns ``None`` when the id does not exist.
+        """
+        relationship = await self.get(relationship_id)
+        if relationship is None:
+            return None
+        relationship.sensitivity_level = sensitivity_level
         await self._session.commit()
         return await self.get(relationship_id)
 

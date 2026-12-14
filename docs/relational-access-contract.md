@@ -130,21 +130,26 @@ and `is_answerable_fact_status`; the policy module is not changed.
   `limit`, defaulting to `low` via
   `app.policies.trust.sensitivity_levels_at_or_below`. A protected memory cannot
   consume a result slot.
-- Relationships, events and relational fact links have **no sensitivity
-  column**. Their `Connection.sensitivity_level` is `None`, which means
-  *unclassified*. It must never be read as `low`.
+- Relationships carry a nullable `sensitivity_level` (S1). A stored `NULL`
+  means *unclassified*, never `low`; every `Connection` carries the stored
+  level. `relationships_for_persons` can filter the allowlisted levels in SQL
+  before `limit`; unclassified rows are included only when the caller explicitly
+  asks for them.
+- Events still have **no sensitivity column**; their
+  `Connection.sensitivity_level` is `None`, which means *unclassified*, and must
+  never be read as `low`.
 
-### Relationship sensitivity gap (explicit)
+### Relationship sensitivity (S1)
 
-Relationships are inherently personal data, yet the current schema has no
-`relationships.sensitivity_level`. B1 does not add one (no migration is allowed
-here). The primitive therefore exposes the gap instead of hiding it:
+Relationships are inherently personal data. S1 adds the nullable classification
+without a backfill: historical rows stay `NULL` (*unclassified*). The primitive
+never silently labels a relationship `low`:
 
-- a relationship connection is never silently labelled `low`;
-- a caller that needs a sensitivity gate for relationships must treat
-  `None` as protected until a future classification exists;
-- closing the gap requires a schema and policy decision (new column, backfill,
-  and an answerability rule), which is a separate change.
+- a classified level is propagated and can be filtered before limits;
+- `NULL` is excluded from a classified allowlist unless explicitly included;
+- the level is only a classification, not a global protection mechanism.
+  Conversational integration, fact/event classification and per-profile
+  isolation remain pending (see `docs/relationship-sensitivity-s1.md`).
 
 The same unclassified status applies to events and to relational fact links.
 
