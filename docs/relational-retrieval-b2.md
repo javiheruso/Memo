@@ -289,9 +289,9 @@ examined evidence unit) but never enters the consumable authorized result.
 
 ### Sensitivity: unclassified is never low
 
-Before S1, relationships and relational-fact links had no sensitivity column;
-after S1 relationships carry a nullable `relationships.sensitivity_level`.
-Facts and events still have **no** sensitivity column, so their
+Before S1, relationships had no sensitivity column; after S1 they carry a
+nullable `relationships.sensitivity_level`, and after S2 facts carry a nullable
+`facts.sensitivity_level`. Events still have **no** sensitivity column, so their
 `Connection.sensitivity_level` remains `None`. B2 preserves `None` as
 **unclassified** and never relabels it `low`.
 
@@ -302,8 +302,8 @@ Facts and events still have **no** sensitivity column, so their
   recorded as unclassified (`sensitivity=None`,
   `sensitivity_classified=False`).
 
-This is the honest schema-gap behavior: B2 does not pretend a fact or event is
-low-risk because the column is missing, and a `NULL` relationship is
+This is the honest schema-gap behavior: B2 does not pretend an event is
+low-risk because the column is missing, and a `NULL` relationship or fact is
 unclassified rather than low.
 
 > **S1 update (relationship classification).** S1 adds a nullable
@@ -312,6 +312,12 @@ unclassified rather than low.
 > cases in this document are unchanged: the shared seed relationships are still
 > unclassified, so their results are identical. Facts and events remained
 > unclassified in S1. See `docs/relationship-sensitivity-s1.md`.
+>
+> **S2 update (fact classification).** S2 adds a nullable
+> `facts.sensitivity_level`, propagated to relational-fact `Connection`s and to
+> `FactEvidence` for a `related_fact` target. The B2 cases in this document are
+> unchanged (the shared seed facts remain unclassified). Events remain
+> unclassified. See `docs/fact-sensitivity-s2.md`.
 
 ### Trust
 

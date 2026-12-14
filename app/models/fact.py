@@ -1,6 +1,7 @@
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
 from sqlalchemy import (
     Date,
@@ -15,7 +16,11 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
 from app.db.types import UTCDateTime
-from app.domain.enums import FactStatus
+from app.domain.enums import FactStatus, SensitivityLevel
+
+if TYPE_CHECKING:
+    from app.models.person import Person
+    from app.models.source import Source
 
 
 class Fact(Base):
@@ -37,6 +42,14 @@ class Fact(Base):
             name="fact_status",
             values_callable=lambda values: [item.value for item in values],
         )
+    )
+    sensitivity_level: Mapped[SensitivityLevel | None] = mapped_column(
+        Enum(
+            SensitivityLevel,
+            name="sensitivity_level",
+            values_callable=lambda values: [item.value for item in values],
+        ),
+        nullable=True,
     )
     source_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("sources.id"))
     notes: Mapped[str | None] = mapped_column(Text)

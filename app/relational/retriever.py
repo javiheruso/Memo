@@ -102,13 +102,6 @@ class _EmptyScope(Exception):
     """
 
 
-_SENSITIVITY_ORDER: dict[SensitivityLevel, int] = {
-    SensitivityLevel.low: 0,
-    SensitivityLevel.medium: 1,
-    SensitivityLevel.high: 2,
-}
-
-
 class RetrievalOperation(str, Enum):
     relation_person = "relation_person"
     participants = "participants"
@@ -171,14 +164,15 @@ class AuthorizedScope:
     this scope only narrows what the retriever may turn into authorized
     evidence.
 
-    ``allow_unclassified`` is the sensitive switch for the current schema gap:
-    relationships, events and relational fact links have no sensitivity column,
-    so ``Connection.sensitivity_level`` is ``None`` (unclassified). ``None`` is
-    never treated as ``low``. When ``allow_unclassified`` is ``False`` (the
-    production-safe default) such a hop is blocked with
-    ``unclassified_sensitivity``. A lab/test caller may set it to ``True`` to
-    explicitly authorize unclassified evidence; the result still records the
-    sensitivity as unclassified, never ``low``.
+    ``allow_unclassified`` is a **laboratory/test-only** switch, not a product
+    mechanism. Relationships and facts carry a nullable ``sensitivity_level``
+    whose stored ``NULL`` means *unclassified*; events still have no sensitivity
+    column, so their ``Connection.sensitivity_level`` is ``None``. ``None`` is
+    never treated as ``low``. When
+    ``allow_unclassified`` is ``False`` (the production-safe default) such a hop
+    or fact is blocked with ``unclassified_sensitivity``. A lab/test caller may
+    set it to ``True`` to explicitly authorize unclassified evidence; the result
+    still records the sensitivity as unclassified, never ``low``.
 
     ``explore_withheld`` and ``explore_above_threshold`` are diagnostic lab
     flags. They fetch withheld rows or above-threshold memories so the retriever
@@ -577,17 +571,6 @@ def _hop_from_connection(connection: Connection) -> PathHop:
     )
 
 
-def _combine_sensitivity(
-    levels: Sequence[SensitivityLevel | None],
-) -> tuple[SensitivityLevel | None, bool]:
-    """Return (max_sensitivity, all_classified). ``None`` means unclassified."""
-    if not levels:
-        return None, False
-    if any(level is None for level in levels):
-        return None, False
-    return max(levels, key=lambda level: _SENSITIVITY_ORDER[level]), True
-
-
 def _fact_text(
     value_text: str | None,
     place_text: str | None,
@@ -962,6 +945,15 @@ class RelationalRetriever:
     async def _read_facts(
         self, person_ids: Sequence[uuid.UUID], query: StructuredQuery
     ) -> tuple[list, bool]:
+        """Read the resolved target's facts as evidence.
+
+        Sensitivity is *classified in memory* (:meth:`_classify_fact`) rather
+        than filtered in SQL: the B2 consumable report must still be able to
+        count blocked fact evidence and detect truncation, exactly like the
+        relationship read. The reader exposes an SQL-level sensitivity filter for
+        future product callers; using it here would erase the lab's blocked
+        diagnostics.
+        """
         fact_types = tuple(sorted(query.target.fact_types))
         if not fact_types:
             return [], False
@@ -985,6 +977,7 @@ class RelationalRetriever:
                 Fact.place_text,
                 Fact.value_date,
                 Fact.status,
+                Fact.sensitivity_level,
                 Fact.source_id,
                 Source.source_type,
             )
@@ -1164,8 +1157,9 @@ class RelationalRetriever:
             reasons.append(BlockReason.state_withheld)
         elif scope.require_verified and state != FactStatus.verified.value:
             reasons.append(BlockReason.probable_not_verified)
-        # Facts have no sensitivity column: always unclassified, never low.
-        reasons.extend(self._sensitivity_reasons(None, scope))
+        # Facts now carry a nullable sensitivity classification; ``None`` stays
+        # unclassified (never ``low``) and is gated by ``allow_unclassified``.
+        reasons.extend(self._sensitivity_reasons(fact_row.sensitivity_level, scope))
         if reasons:
             return EvidenceDisposition.blocked, _unique(reasons)
         return EvidenceDisposition.authorized, ()
@@ -1390,7 +1384,7 @@ class RelationalRetriever:
                 provenance_source_type=(
                     row.source_type.value if row.source_type is not None else None
                 ),
-                sensitivity=None,
+                sensitivity=row.sensitivity_level,
             )
 
         fact_evidence = tuple(_fact_evidence(row) for row in considered_facts)

@@ -5,6 +5,12 @@ resolves names or aliases, never routes intents and never expands recursively.
 Callers pass explicit person ids that their own layer already authorized; the
 reader returns one typed hop for those anchors.
 
+Relationships and relational facts now carry a nullable ``sensitivity_level``.
+A stored ``NULL`` is *unclassified* and is never coerced to ``low``. The reader
+propagates the stored level onto every projected :class:`Connection` and can
+filter it in SQL before ``limit``; unclassified rows are only included on an
+explicit request.
+
 All queries are plain SQLAlchemy ``select`` statements built from the existing
 models, so they run unchanged on SQLite (tests) and PostgreSQL. The only
 policy code reused is :mod:`app.policies.trust`, which stays untouched.
@@ -137,6 +143,9 @@ class RelationalReader:
         explicit audit scope; the stored state is always preserved, never
         re-labelled. ``relationship_types`` is an optional typed filter applied
         in SQL **before** ``limit`` so irrelevant rows never consume a slot.
+        ``target_person_ids`` is an optional caller-authorized endpoint filter,
+        also applied before ``limit``; ``None`` means no target restriction.
+
         ``sensitivity_levels`` is an optional allowlist of classified levels,
         also applied in SQL **before** ``limit``. A row with stored ``NULL``
         sensitivity is *unclassified*, never ``low``: it is excluded unless
@@ -144,9 +153,6 @@ class RelationalReader:
         ``sensitivity_levels`` is ``None`` no level restriction is applied and
         unclassified rows are returned as-is. Each ``Connection`` carries the
         stored level (or ``None``) in ``sensitivity_level``.
-
-        ``target_person_ids`` is an optional caller-authorized endpoint filter,
-        also applied before ``limit``; ``None`` means no target restriction.
 
         Each stored row can project to two connections when both endpoints are
         requested: outgoing for ``person_a`` and incoming for ``person_b``. The
@@ -479,6 +485,8 @@ class RelationalReader:
         *,
         fact_types: Collection[str] | None = None,
         include_statuses: Collection[FactStatus] | None = None,
+        sensitivity_levels: Collection[SensitivityLevel] | None = None,
+        include_unclassified: bool = False,
         target_person_ids: Collection[uuid.UUID] | None = None,
         limit: int | None = None,
     ) -> list[Connection]:
@@ -487,8 +495,15 @@ class RelationalReader:
         A fact is only a connection when it stores both a related person and a
         semantically relational ``fact_type``. By default only answerable
         statuses (``verified``/``probable``) are returned; the stored state is
-        preserved. Facts have no sensitivity column, so ``sensitivity_level``
-        is ``None`` (unclassified).
+        preserved. Each ``Connection`` carries the stored fact
+        ``sensitivity_level`` (or ``None`` when unclassified).
+
+        ``sensitivity_levels`` is an optional allowlist of classified levels,
+        applied in SQL **before** ``limit``, so an excluded row never consumes a
+        slot. A fact with stored ``NULL`` sensitivity is *unclassified*, never
+        ``low``: it is excluded unless ``include_unclassified`` is explicitly
+        ``True``. When ``sensitivity_levels`` is ``None`` no level restriction is
+        applied and unclassified rows are returned as-is.
         """
         ids = _unique_person_ids(person_ids)
         if not ids:
@@ -515,6 +530,7 @@ class RelationalReader:
                 Fact.related_person_id,
                 Fact.fact_type,
                 Fact.status,
+                Fact.sensitivity_level,
                 Fact.source_id,
                 Source.source_type,
             )
@@ -527,6 +543,16 @@ class RelationalReader:
             )
             .order_by(Fact.created_at, Fact.id)
         )
+        if sensitivity_levels is not None:
+            allowed_levels = tuple(sensitivity_levels)
+            level_predicate = Fact.sensitivity_level.in_(allowed_levels)
+            if include_unclassified:
+                level_predicate = or_(
+                    level_predicate,
+                    Fact.sensitivity_level.is_(None),
+                )
+            # Applied before ``limit`` so excluded rows never consume a slot.
+            stmt = stmt.where(level_predicate)
         if target_person_ids is not None:
             targets = _unique_person_ids(target_person_ids)
             if not targets:
@@ -550,7 +576,7 @@ class RelationalReader:
                 backing_record_id=row.id,
                 provenance_source_id=row.source_id,
                 provenance_source_type=_source_type(row.source_type),
-                sensitivity_level=None,
+                sensitivity_level=row.sensitivity_level,
             )
             for row in rows
         ]
@@ -562,6 +588,8 @@ class RelationalReader:
         *,
         relationship_statuses: Collection[RelationshipStatus] | None = None,
         relationship_types: Collection[RelationshipType | str] | None = None,
+        relationship_sensitivity_levels: Collection[SensitivityLevel] | None = None,
+        relationship_include_unclassified: bool = False,
         memory_max_sensitivity: SensitivityLevel = SensitivityLevel.low,
         memory_statuses: Collection[MemoryStatus] | None = None,
         event_statuses: Collection[EventStatus] | None = None,
@@ -569,6 +597,8 @@ class RelationalReader:
         target_person_ids: Collection[uuid.UUID] | None = None,
         relational_fact_types: Collection[str] | None = None,
         fact_statuses: Collection[FactStatus] | None = None,
+        fact_sensitivity_levels: Collection[SensitivityLevel] | None = None,
+        fact_include_unclassified: bool = False,
     ) -> list[Connection]:
         """All one-hop connections for explicit anchors, grouped and deduped.
 
@@ -585,6 +615,8 @@ class RelationalReader:
                 ids,
                 include_statuses=relationship_statuses,
                 relationship_types=relationship_types,
+                sensitivity_levels=relationship_sensitivity_levels,
+                include_unclassified=relationship_include_unclassified,
                 target_person_ids=target_person_ids,
             )
         )
@@ -610,6 +642,8 @@ class RelationalReader:
                 ids,
                 fact_types=relational_fact_types,
                 include_statuses=fact_statuses,
+                sensitivity_levels=fact_sensitivity_levels,
+                include_unclassified=fact_include_unclassified,
                 target_person_ids=target_person_ids,
             )
         )

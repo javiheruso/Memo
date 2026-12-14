@@ -3,7 +3,7 @@ import uuid
 from sqlalchemy import select
 from sqlalchemy.orm import joinedload
 
-from app.domain.enums import FactStatus
+from app.domain.enums import FactStatus, SensitivityLevel
 from app.models import Fact
 from app.repositories.base import SQLRepository
 from app.schemas.fact import FactCreate
@@ -33,11 +33,40 @@ class FactRepository(SQLRepository[Fact]):
                 valid_from=data.valid_from,
                 valid_to=data.valid_to,
                 status=data.status,
+                sensitivity_level=data.sensitivity_level,
                 source_id=data.source_id,
                 notes=data.notes,
             ),
             commit=commit,
         )
+
+    async def set_sensitivity_level(
+        self,
+        fact_id: uuid.UUID,
+        sensitivity_level: SensitivityLevel | None,
+    ) -> Fact | None:
+        """Update only the sensitivity classification of a fact.
+
+        This is the internal modification primitive; no HTTP endpoint calls it.
+
+        ``sensitivity_level`` is a required positional argument on purpose: the
+        caller must choose a value explicitly. Passing ``None`` is an explicit
+        *revoke* that stores ``NULL`` (unclassified); it is never inferred from
+        an omitted argument. Omitting the argument is a ``TypeError``, not a
+        silent write, which mirrors the required-but-nullable update schema.
+
+        Every other domain attribute — trust status, fact type, value columns,
+        subject/related person, place, validity dates, provenance
+        (``source_id``), notes and ``created_at`` — is preserved. ``updated_at``
+        is the single exception: its ``onupdate`` refreshes it on every write.
+        Returns ``None`` when the id does not exist.
+        """
+        fact = await self.get(fact_id)
+        if fact is None:
+            return None
+        fact.sensitivity_level = sensitivity_level
+        await self._session.commit()
+        return await self.get(fact_id)
 
     async def for_subject_person(self, person_id: uuid.UUID) -> list[Fact]:
         """Facts about one person that may still reach an answer.

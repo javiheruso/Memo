@@ -138,6 +138,10 @@ and `is_answerable_fact_status`; the policy module is not changed.
 - Events still have **no sensitivity column**; their
   `Connection.sensitivity_level` is `None`, which means *unclassified*, and must
   never be read as `low`.
+- Relational fact links carry a nullable `sensitivity_level` (S2). A stored
+  `NULL` means *unclassified*, never `low`; the reader propagates the stored
+  level to the `Connection` and can filter allowlisted levels in SQL before
+  `limit`.
 
 ### Relationship sensitivity (S1)
 
@@ -151,7 +155,8 @@ never silently labels a relationship `low`:
   Conversational integration, fact/event classification and per-profile
   isolation remain pending (see `docs/relationship-sensitivity-s1.md`).
 
-The same unclassified status applies to events and to relational fact links.
+The same unclassified status still applies to events; relational fact links
+were classified in S2 (see `docs/fact-sensitivity-s2.md`).
 
 ### Provenance
 

@@ -12,7 +12,7 @@ from app.schemas.claim import (
     ClaimGroupResolve,
     ClaimRead,
 )
-from app.schemas.fact import FactCreate, FactRead
+from app.schemas.fact import FactCreate, FactRead, FactSensitivityUpdate
 from app.schemas.knowledge_gap import KnowledgeGapRead, KnowledgeGapStatusUpdate
 from app.schemas.media import MediaCreate, MediaPersonCreate, MediaPersonRead, MediaRead
 from app.schemas.memory import (
@@ -52,6 +52,7 @@ __all__ = [
     "ClaimRead",
     "FactCreate",
     "FactRead",
+    "FactSensitivityUpdate",
     "GapRef",
     "KnowledgeGapRead",
     "KnowledgeGapStatusUpdate",
