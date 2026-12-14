@@ -30,6 +30,17 @@ class ConversationProfileRepository(SQLRepository[ConversationProfile]):
         )
         return (await self._session.execute(stmt)).scalar_one_or_none()
 
+    async def list_active(self) -> list[ConversationProfile]:
+        """Return every active profile without collapsing duplicates."""
+        stmt = (
+            select(ConversationProfile)
+            .where(ConversationProfile.is_active.is_(True))
+            .options(*self.load_options)
+            .order_by(ConversationProfile.created_at, ConversationProfile.id)
+        )
+        result = await self._session.execute(stmt)
+        return list(result.scalars())
+
     async def has_active(self) -> bool:
         return await self.get_active() is not None
 
@@ -87,6 +98,4 @@ class ConversationProfileRepository(SQLRepository[ConversationProfile]):
         return await self.get(profile_id)
 
     async def _deactivate_all(self) -> None:
-        await self._session.execute(
-            update(ConversationProfile).values(is_active=False)
-        )
+        await self._session.execute(update(ConversationProfile).values(is_active=False))

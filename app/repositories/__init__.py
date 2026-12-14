@@ -6,6 +6,10 @@ from app.repositories.conversation import (
     ResponseSourceRef,
 )
 from app.repositories.fact import FactRepository
+from app.repositories.instance_identity import (
+    InstanceAlreadyBoundError,
+    InstanceIdentityRepository,
+)
 from app.repositories.knowledge_gap import KnowledgeGapRepository
 from app.repositories.media import MediaRepository
 from app.repositories.memory import MemoryRepository, UnsupportedVectorSearch
@@ -20,6 +24,8 @@ __all__ = [
     "ConversationProfileRepository",
     "ConversationRepository",
     "FactRepository",
+    "InstanceAlreadyBoundError",
+    "InstanceIdentityRepository",
     "KnowledgeGapRepository",
     "MediaRepository",
     "MemoryRepository",

@@ -16,11 +16,13 @@ the admin password (stdlib ``hmac``), and the bearer token is the password
 compared in constant time.
 
 The public chat surface separately uses ``memo_chat_session`` to prove that a
-browser owns a conversation. That cookie is signed with a dedicated
+browser owns a conversation. The v2 cookie is signed with a dedicated
 ``MEMO_CHAT_SESSION_SECRET`` and never with the admin password, so the public
-endpoints cannot be used as a signing oracle for the admin credential. Every
-cookie carries an explicit key id so a deployment can rotate the signing key
-while still accepting unexpired cookies signed by configured prior keys.
+endpoints cannot be used as a signing oracle for the admin credential. It is
+bound to the database-local instance identity and uses a v2 domain separator;
+legacy v1 cookies are always rejected. Every cookie carries an explicit key id
+so a deployment can rotate the signing key while still accepting unexpired v2
+cookies signed by configured prior keys.
 """
 
 import hashlib
@@ -138,58 +140,78 @@ def _chat_session_verification_secret(key_id: str) -> str | None:
     return None
 
 
-def _chat_session_signature(key_id: str, secret: str, raw_session_id: str) -> str:
-    payload = f"memo-chat-session|{key_id}|{raw_session_id}"
+_CHAT_SESSION_V2_DOMAIN = "memo-chat-session|v2"
+
+
+def _chat_session_signature(
+    key_id: str,
+    secret: str,
+    raw_instance_id: str,
+    raw_session_id: str,
+) -> str:
+    payload = f"{_CHAT_SESSION_V2_DOMAIN}|{key_id}|{raw_instance_id}|{raw_session_id}"
     return _sign(secret, payload)
 
 
-def issue_chat_session_cookie(session_id: uuid.UUID) -> str:
-    """Build a chat-session cookie: ``<key-id>.<uuid>.<hmac-hex>``."""
+def issue_chat_session_cookie(session_id: uuid.UUID, instance_id: uuid.UUID) -> str:
+    """Build a v2 chat-session cookie.
+
+    Format: ``<key-id>.<instance-uuid>.<session-uuid>.<hmac-hex>``. The
+    signature uses the v2 domain separator and binds the instance id so a
+    cookie from another database/instance is never accepted.
+    """
     key_id, secret = _active_chat_session_key()
-    raw = str(session_id)
-    signature = _chat_session_signature(key_id, secret, raw)
-    return f"{key_id}.{raw}.{signature}"
+    raw_instance = str(instance_id)
+    raw_session = str(session_id)
+    signature = _chat_session_signature(key_id, secret, raw_instance, raw_session)
+    return f"{key_id}.{raw_instance}.{raw_session}.{signature}"
 
 
-def read_chat_session_id(value: str | None) -> uuid.UUID | None:
-    """Return the signed chat-session id, or ``None`` when it is not valid.
+def read_chat_session_id(value: str | None, instance_id: uuid.UUID) -> uuid.UUID | None:
+    """Return the signed v2 chat-session id, or ``None`` when not valid.
 
-    Cookies signed by an unknown or retired key id are rejected, as are
-    malformed values and signatures that do not match the configured key.
+    Legacy three-part v1 cookies, malformed values, invalid UUIDs, unknown or
+    retired key ids, invalid signatures and cookies bound to another instance
+    are all rejected. Previous keys are only accepted in the v2 format.
     """
     if not value:
         return None
     parts = value.split(".")
-    if len(parts) != 3:
+    if len(parts) != 4:
         return None
-    key_id, raw, signature = parts
+    key_id, raw_instance, raw_session, signature = parts
     if not key_id:
         return None
     try:
-        session_id = uuid.UUID(raw)
+        parsed_instance = uuid.UUID(raw_instance)
+        session_id = uuid.UUID(raw_session)
     except ValueError:
         return None
     secret = _chat_session_verification_secret(key_id)
     if secret is None:
         return None
-    expected = _chat_session_signature(key_id, secret, raw)
+    expected = _chat_session_signature(key_id, secret, raw_instance, raw_session)
     if not _constant_time_eq(signature, expected):
+        return None
+    if parsed_instance != instance_id:
         return None
     return session_id
 
 
-def resolve_chat_session_id(request: Request) -> uuid.UUID:
-    """Reuse a valid signed chat session or mint a fresh opaque one."""
+def resolve_chat_session_id(request: Request, instance_id: uuid.UUID) -> uuid.UUID:
+    """Reuse a valid signed v2 session for this instance or mint a fresh one."""
     return (
-        read_chat_session_id(request.cookies.get(CHAT_SESSION_COOKIE_NAME))
+        read_chat_session_id(request.cookies.get(CHAT_SESSION_COOKIE_NAME), instance_id)
         or uuid.uuid4()
     )
 
 
-def set_chat_session_cookie(response: Response, session_id: uuid.UUID) -> None:
+def set_chat_session_cookie(
+    response: Response, session_id: uuid.UUID, instance_id: uuid.UUID
+) -> None:
     response.set_cookie(
         CHAT_SESSION_COOKIE_NAME,
-        issue_chat_session_cookie(session_id),
+        issue_chat_session_cookie(session_id, instance_id),
         httponly=True,
         samesite="lax",
         secure=cookie_secure(),

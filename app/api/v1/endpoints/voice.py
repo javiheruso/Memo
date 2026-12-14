@@ -26,6 +26,11 @@ from app.api.deps import (
     TtsDep,
     get_db,
 )
+from app.api.instance_guard import (
+    ChatInstanceNotReadyError,
+    chat_cookie_instance_id,
+    require_chat_instance,
+)
 from app.core.config import settings
 from app.repositories.conversation import ConversationAccessDenied
 from app.schemas.chat import (
@@ -115,6 +120,14 @@ async def chat_voice(
     text: Annotated[str | None, Form()] = None,
     conversation_id: Annotated[uuid.UUID | None, Form()] = None,
 ) -> VoiceResponse:
+    try:
+        resolution = await require_chat_instance(db)
+    except ChatInstanceNotReadyError as exc:
+        raise HTTPException(
+            status_code=503, detail="Conversation service unavailable"
+        ) from exc
+    instance_id = chat_cookie_instance_id(resolution)
+
     audio_bytes = None
     audio_content_type = None
     if audio is not None:
@@ -129,7 +142,7 @@ async def chat_voice(
         if len(audio_bytes) > settings.voice_max_audio_bytes:
             raise HTTPException(status_code=413, detail="Audio upload too large")
 
-    owner_session_id = resolve_chat_session_id(request)
+    owner_session_id = resolve_chat_session_id(request, instance_id)
     service = VoiceService(
         db,
         responder,
@@ -157,7 +170,7 @@ async def chat_voice(
     # The turn is already committed. Point the browser at it before optional
     # synthesis so a slow, failing or unexpected TTS error can never hide the
     # conversation that was just stored.
-    set_chat_session_cookie(response, owner_session_id)
+    set_chat_session_cookie(response, owner_session_id, instance_id)
     set_chat_conversation_cookie(response, result.conversation_id)
 
     try:

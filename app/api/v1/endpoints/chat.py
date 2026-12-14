@@ -12,6 +12,11 @@ from app.api.deps import (
     ResponderDep,
     get_db,
 )
+from app.api.instance_guard import (
+    ChatInstanceNotReadyError,
+    chat_cookie_instance_id,
+    require_chat_instance,
+)
 from app.repositories.conversation import ConversationAccessDenied
 from app.schemas.chat import (
     AmbiguityInfo,
@@ -42,7 +47,14 @@ async def chat(
     claim_contradiction_detector: ClaimContradictionDetectorDep,
     payload: ChatRequest,
 ) -> ChatResponse:
-    owner_session_id = resolve_chat_session_id(request)
+    try:
+        resolution = await require_chat_instance(db)
+    except ChatInstanceNotReadyError as exc:
+        raise HTTPException(
+            status_code=503, detail="Conversation service unavailable"
+        ) from exc
+    instance_id = chat_cookie_instance_id(resolution)
+    owner_session_id = resolve_chat_session_id(request, instance_id)
     try:
         result = await ConversationService(
             db,
@@ -60,7 +72,7 @@ async def chat(
     except ConversationAccessDenied as exc:
         raise HTTPException(status_code=404, detail="Conversation not found") from exc
 
-    set_chat_session_cookie(response, owner_session_id)
+    set_chat_session_cookie(response, owner_session_id, instance_id)
 
     ambiguity = None
     if result.ambiguity is not None:

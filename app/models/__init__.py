@@ -8,6 +8,7 @@ from app.models.claim_group import (
 from app.models.conversation import Conversation, Message, ResponseSource
 from app.models.event import Event, EventPerson
 from app.models.fact import Fact
+from app.models.instance_identity import InstanceIdentity
 from app.models.knowledge_gap import KnowledgeGap, KnowledgeGapConversation
 from app.models.materialization import Materialization
 from app.models.media import Media, MediaPerson, MemoryMedia
@@ -32,6 +33,7 @@ __all__ = [
     "Event",
     "EventPerson",
     "Fact",
+    "InstanceIdentity",
     "KnowledgeGap",
     "KnowledgeGapConversation",
     "Materialization",

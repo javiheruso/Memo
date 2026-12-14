@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Memo Admin · Identidad de la instancia{% endblock %}
+{% block content %}
+<h1>Identidad de la instancia</h1>
+<p class="muted">
+  Cada instalación de Memo atiende a una única persona asistida. La vinculación
+  es permanente: no puede cambiarse ni deshacerse desde la aplicación.
+</p>
+
+<table>
+  <tbody>
+    <tr>
+      <th>Estado de preparación</th>
+      <td><span class="badge">{{ state_label }}</span> <span class="muted mono">{{ resolution.state.value }}</span></td>
+    </tr>
+    {% if identity %}
+    <tr>
+      <th>Identificador de instancia</th>
+      <td class="mono">{{ identity.instance_id }}</td>
+    </tr>
+    <tr>
+      <th>Persona asistida</th>
+      <td>
+        <a href="/admin/persons/{{ identity.subject_person_id }}">{{ resolution.subject_person.display_name if resolution.subject_person else identity.subject_person_id }}</a>
+        <span class="muted mono">{{ identity.subject_person_id }}</span>
+      </td>
+    </tr>
+    <tr>
+      <th>Vinculada el</th>
+      <td>{{ identity.created_at.strftime("%Y-%m-%d %H:%M") }}</td>
+    </tr>
+    {% else %}
+    <tr>
+      <th>Vinculación</th>
+      <td>Esta instancia todavía no está vinculada a ninguna persona.</td>
+    </tr>
+    {% endif %}
+  </tbody>
+</table>
+
+{% if resolution.state.value != "ready" %}
+<fieldset>
+  <legend>Estado no listo para conversar</legend>
+  {% if can_bind %}
+  <p class="muted">Vincula la instancia a la persona asistida para poder preparar su perfil conversacional.</p>
+  <p><a href="/admin/identity/bind">Vincular persona asistida</a></p>
+  {% elif resolution.state.value == "profile_missing" %}
+  <p class="muted">La persona vinculada no tiene un perfil conversacional creado.</p>
+  {% elif resolution.state.value == "profile_inactive" %}
+  <p class="muted">El perfil conversacional de la persona vinculada existe pero no está activo.</p>
+  {% elif resolution.state.value == "profile_conflict" %}
+  <p class="muted">Hay más de un perfil activo o el perfil activo pertenece a otra persona. Solo puede existir un perfil activo y debe ser el de la persona vinculada.</p>
+  {% elif resolution.state.value == "identity_corrupt" %}
+  <p class="muted">La identidad persistida no es coherente con una persona existente. Requiere revisión técnica.</p>
+  {% endif %}
+</fieldset>
+{% endif %}
+{% endblock %}

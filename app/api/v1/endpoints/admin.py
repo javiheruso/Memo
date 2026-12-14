@@ -28,6 +28,7 @@ from app.repositories.claim_group_contradiction import (
 )
 from app.repositories.event import EventRepository
 from app.repositories.fact import FactRepository
+from app.repositories.instance_identity import InstanceAlreadyBoundError
 from app.repositories.knowledge_gap import KnowledgeGapRepository
 from app.repositories.media import MediaRepository
 from app.repositories.memory import MemoryRepository
@@ -46,6 +47,10 @@ from app.schemas.claim import (
 )
 from app.schemas.event import EventCreate, EventRead
 from app.schemas.fact import FactCreate, FactRead
+from app.schemas.instance_identity import (
+    InstanceIdentityBind,
+    InstanceIdentityRead,
+)
 from app.schemas.knowledge_gap import KnowledgeGapRead, KnowledgeGapStatusUpdate
 from app.schemas.materialization import FactMaterializeRequest, MemoryMaterializeRequest
 from app.schemas.media import MediaCreate, MediaRead
@@ -69,6 +74,10 @@ from app.services.claim_group_merge import (
     ClaimGroupMergeError,
     ClaimGroupMergeService,
     UnknownClaimGroupMergeError,
+)
+from app.services.instance_identity import (
+    InstanceIdentityService,
+    SubjectPersonNotFoundError,
 )
 from app.services.materialization import (
     MaterializationError,
@@ -126,6 +135,42 @@ def _onboarding_http_error(exc: OnboardingError) -> HTTPException:
     return HTTPException(status_code=400, detail=str(exc))
 
 
+async def _instance_identity_read(
+    session: AsyncSession,
+) -> InstanceIdentityRead:
+    resolution = await InstanceIdentityService(session).resolve()
+    identity = resolution.identity
+    return InstanceIdentityRead(
+        state=resolution.state.value,
+        instance_id=identity.instance_id if identity is not None else None,
+        subject_person_id=(
+            identity.subject_person_id if identity is not None else None
+        ),
+        created_at=identity.created_at if identity is not None else None,
+    )
+
+
+@router.get("/identity", response_model=InstanceIdentityRead)
+async def get_instance_identity(db: DbSession) -> InstanceIdentityRead:
+    return await _instance_identity_read(db)
+
+
+@router.post("/identity", response_model=InstanceIdentityRead, status_code=201)
+async def bind_instance_identity(
+    db: DbSession, payload: InstanceIdentityBind
+) -> InstanceIdentityRead:
+    """Bind this database to its assisted person exactly once."""
+    try:
+        await InstanceIdentityService(db).bind(payload.subject_person_id)
+    except SubjectPersonNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Person not found") from exc
+    except InstanceAlreadyBoundError as exc:
+        raise HTTPException(
+            status_code=409, detail="Instance identity is already bound"
+        ) from exc
+    return await _instance_identity_read(db)
+
+
 @router.post("/sources", response_model=SourceRead, status_code=201)
 async def create_source(db: DbSession, payload: SourceCreate) -> Source:
     return await SourceRepository(db).create(payload)
@@ -179,21 +224,15 @@ async def get_active_profile(db: DbSession) -> ConversationProfile:
     return profile
 
 
-@router.post(
-    "/profiles/{profile_id}/activate", response_model=ConversationProfileRead
-)
-async def activate_profile(
-    db: DbSession, profile_id: uuid.UUID
-) -> ConversationProfile:
+@router.post("/profiles/{profile_id}/activate", response_model=ConversationProfileRead)
+async def activate_profile(db: DbSession, profile_id: uuid.UUID) -> ConversationProfile:
     profile = await ConversationProfileRepository(db).activate(profile_id)
     if profile is None:
         raise HTTPException(status_code=404, detail="Profile not found")
     return profile
 
 
-@router.post(
-    "/onboarding", response_model=OnboardingSessionRead, status_code=201
-)
+@router.post("/onboarding", response_model=OnboardingSessionRead, status_code=201)
 async def create_onboarding(
     db: DbSession, payload: OnboardingDraft | None = None
 ) -> OnboardingSession:
@@ -231,9 +270,7 @@ async def get_onboarding(db: DbSession, session_id: uuid.UUID) -> OnboardingSess
         raise _onboarding_http_error(exc) from exc
 
 
-@router.put(
-    "/onboarding/{session_id}/draft", response_model=OnboardingSessionRead
-)
+@router.put("/onboarding/{session_id}/draft", response_model=OnboardingSessionRead)
 async def save_onboarding_draft(
     db: DbSession, session_id: uuid.UUID, payload: OnboardingDraft
 ) -> OnboardingSession:
@@ -243,9 +280,7 @@ async def save_onboarding_draft(
         raise _onboarding_http_error(exc) from exc
 
 
-@router.post(
-    "/onboarding/{session_id}/consent", response_model=OnboardingSessionRead
-)
+@router.post("/onboarding/{session_id}/consent", response_model=OnboardingSessionRead)
 async def record_onboarding_consent(
     db: DbSession, session_id: uuid.UUID, payload: OnboardingConsentRequest
 ) -> OnboardingSession:
@@ -260,9 +295,7 @@ async def record_onboarding_consent(
         raise _onboarding_http_error(exc) from exc
 
 
-@router.post(
-    "/onboarding/{session_id}/activate", response_model=OnboardingSessionRead
-)
+@router.post("/onboarding/{session_id}/activate", response_model=OnboardingSessionRead)
 async def activate_onboarding(
     db: DbSession, session_id: uuid.UUID, embedder: EmbedderDep
 ) -> OnboardingSession:
@@ -328,7 +361,9 @@ async def set_person_primary_media(
 
 
 @router.post("/relationships", response_model=RelationshipRead, status_code=201)
-async def create_relationship(db: DbSession, payload: RelationshipCreate) -> Relationship:
+async def create_relationship(
+    db: DbSession, payload: RelationshipCreate
+) -> Relationship:
     try:
         return await RelationshipRepository(db).create(payload)
     except ValueError as exc:
@@ -441,9 +476,7 @@ async def create_media(db: DbSession, payload: MediaCreate):
 
 
 @router.get("/media", response_model=list[MediaRead])
-async def list_media(
-    db: DbSession, limit: int = Query(default=100, ge=1, le=500)
-):
+async def list_media(db: DbSession, limit: int = Query(default=100, ge=1, le=500)):
     return await MediaRepository(db).list(limit=limit)
 
 
@@ -486,9 +519,12 @@ async def resolve_claim_group(
     are never modified.
     """
     repo = ClaimGroupRepository(db)
-    if await repo.set_status(
-        group_id, status=payload.status, resolution_note=payload.resolution_note
-    ) is None:
+    if (
+        await repo.set_status(
+            group_id, status=payload.status, resolution_note=payload.resolution_note
+        )
+        is None
+    ):
         raise HTTPException(status_code=404, detail="Claim group not found")
     detail = await repo.get_with_members(group_id)
     if detail is None:
@@ -496,8 +532,10 @@ async def resolve_claim_group(
     return detail
 
 
-@router.get("/claim-groups/{group_id}/merge-suggestions",
-            response_model=list[ClaimGroupMergeSuggestionRead])
+@router.get(
+    "/claim-groups/{group_id}/merge-suggestions",
+    response_model=list[ClaimGroupMergeSuggestionRead],
+)
 async def suggest_claim_group_merges(
     db: DbSession,
     group_id: uuid.UUID,

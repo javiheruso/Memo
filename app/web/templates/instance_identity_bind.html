@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Memo Admin · Vincular instancia{% endblock %}
+{% block content %}
+<h1>Vincular instancia a persona asistida</h1>
+
+{% if already_bound %}
+<div class="flash err">
+  La instancia ya está vinculada de forma permanente a una persona. No se puede
+  cambiar ni deshacer esta vinculación.
+</div>
+<p><a href="/admin/identity">Volver a identidad de la instancia</a></p>
+{% else %}
+<div class="flash err">
+  <strong>Confirmación de irreversibilidad:</strong> al vincular la instancia,
+  la base de datos quedará asociada permanentemente a la persona asistida
+  seleccionada. Esta vinculación no se puede modificar, sustituir ni deshacer
+  desde la aplicación.
+</div>
+
+<form method="post" action="/admin/identity/bind">
+  <label for="subject_person_id">Persona asistida</label>
+  <select id="subject_person_id" name="subject_person_id" required>
+    <option value="">— Selecciona una persona —</option>
+    {% for person in persons %}
+    <option value="{{ person.id }}">{{ person.display_name }}</option>
+    {% else %}
+    <option value="" disabled>No hay personas registradas</option>
+    {% endfor %}
+  </select>
+  <label>
+    <input type="checkbox" name="confirm" value="1" required>
+    Confirmo que entiendo que la vinculación es permanente e irreversible.
+  </label>
+  <button type="submit">Vincular definitivamente</button>
+</form>
+<p><a href="/admin/identity">Cancelar</a></p>
+{% endif %}
+{% endblock %}

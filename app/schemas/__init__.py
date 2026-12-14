@@ -13,6 +13,7 @@ from app.schemas.claim import (
     ClaimRead,
 )
 from app.schemas.fact import FactCreate, FactRead, FactSensitivityUpdate
+from app.schemas.instance_identity import InstanceIdentityBind, InstanceIdentityRead
 from app.schemas.knowledge_gap import KnowledgeGapRead, KnowledgeGapStatusUpdate
 from app.schemas.media import MediaCreate, MediaPersonCreate, MediaPersonRead, MediaRead
 from app.schemas.memory import (
@@ -21,18 +22,18 @@ from app.schemas.memory import (
     MemoryPersonRead,
     MemoryRead,
 )
-from app.schemas.profile import (
-    ConversationProfileCreate,
-    ConversationProfileRead,
-    SensitiveTopicCreate,
-    SensitiveTopicRead,
-)
 from app.schemas.person import (
     PersonAliasCreate,
     PersonAliasRead,
     PersonCreate,
     PersonPrimaryMediaUpdate,
     PersonRead,
+)
+from app.schemas.profile import (
+    ConversationProfileCreate,
+    ConversationProfileRead,
+    SensitiveTopicCreate,
+    SensitiveTopicRead,
 )
 from app.schemas.relationship import (
     RelationshipCreate,
@@ -50,10 +51,14 @@ __all__ = [
     "ClaimGroupRead",
     "ClaimGroupResolve",
     "ClaimRead",
+    "ConversationProfileCreate",
+    "ConversationProfileRead",
     "FactCreate",
     "FactRead",
     "FactSensitivityUpdate",
     "GapRef",
+    "InstanceIdentityBind",
+    "InstanceIdentityRead",
     "KnowledgeGapRead",
     "KnowledgeGapStatusUpdate",
     "MediaCreate",
@@ -64,18 +69,16 @@ __all__ = [
     "MemoryPersonCreate",
     "MemoryPersonRead",
     "MemoryRead",
-    "ConversationProfileCreate",
-    "ConversationProfileRead",
     "PersonAliasCreate",
     "PersonAliasRead",
     "PersonCreate",
     "PersonPrimaryMediaUpdate",
     "PersonRead",
-    "SensitiveTopicCreate",
-    "SensitiveTopicRead",
     "RelationshipCreate",
     "RelationshipRead",
     "RelationshipSensitivityUpdate",
+    "SensitiveTopicCreate",
+    "SensitiveTopicRead",
     "SourceCreate",
     "SourceRead",
     "SourceRef",

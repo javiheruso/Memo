@@ -42,6 +42,7 @@ from app.embeddings.memory_text import memory_search_text
 from app.models import Fact, Memory, Person, Source
 from app.repositories.claim_group import ClaimGroupRepository
 from app.repositories.fact import FactRepository
+from app.repositories.instance_identity import InstanceAlreadyBoundError
 from app.repositories.knowledge_gap import KnowledgeGapRepository
 from app.repositories.media import MediaRepository
 from app.repositories.memory import MemoryRepository, UnsupportedVectorSearch
@@ -90,6 +91,11 @@ from app.services.claim_group_merge import (
     SelfClaimGroupMergeError,
     UnknownClaimGroupMergeError,
 )
+from app.services.instance_identity import (
+    InstanceIdentityService,
+    InstanceReadiness,
+    SubjectPersonNotFoundError,
+)
 from app.services.materialization import (
     DuplicateMaterializationError,
     IgnoredSourceError,
@@ -124,7 +130,9 @@ auth_router = APIRouter(
     include_in_schema=False,
 )
 
-templates = Jinja2Templates(directory=os.path.join(os.path.dirname(__file__), "templates"))
+templates = Jinja2Templates(
+    directory=os.path.join(os.path.dirname(__file__), "templates")
+)
 
 DbSession = Annotated[AsyncSession, Depends(get_db)]
 ClaimGroupStatusQuery = Annotated[ClaimGroupStatus | None, Query()]
@@ -143,7 +151,9 @@ def _ctx(request: Request, **extra) -> dict:
     return ctx
 
 
-def _back(path: str, *, message: str | None = None, error: str | None = None) -> RedirectResponse:
+def _back(
+    path: str, *, message: str | None = None, error: str | None = None
+) -> RedirectResponse:
     query: dict[str, str] = {}
     if message:
         query["message"] = message
@@ -175,7 +185,9 @@ def _error_text(exc: Exception) -> str:
     if isinstance(exc, UnknownClaimGroupMergeError):
         return "Uno de los grupos de afirmaciones de la fusión no existe."
     if isinstance(exc, (IgnoredClaimGroupMergeError, InactiveClaimGroupMergeError)):
-        return "Solo los grupos de afirmaciones activos y no ignorados se pueden fusionar."
+        return (
+            "Solo los grupos de afirmaciones activos y no ignorados se pueden fusionar."
+        )
     if isinstance(exc, MaterializedClaimGroupMergeError):
         return (
             "Un grupo de afirmaciones que ya generó una materialización no se puede "
@@ -265,7 +277,8 @@ def _memory_create(form) -> MemoryCreate:
         approx_period_text=_text(form, "approx_period_text"),
         place_text=_text(form, "place_text"),
         memory_status=_text(form, "memory_status") or MemoryStatus.candidate.value,
-        sensitivity_level=_text(form, "sensitivity_level") or SensitivityLevel.low.value,
+        sensitivity_level=_text(form, "sensitivity_level")
+        or SensitivityLevel.low.value,
         source_id=_text(form, "source_id"),
         people=_person_links(form),
     )
@@ -304,7 +317,8 @@ def _memory_materialize(form) -> MemoryMaterializeRequest:
         approx_period_text=_text(form, "approx_period_text"),
         place_text=_text(form, "place_text"),
         memory_status=_text(form, "memory_status") or MemoryStatus.candidate.value,
-        sensitivity_level=_text(form, "sensitivity_level") or SensitivityLevel.low.value,
+        sensitivity_level=_text(form, "sensitivity_level")
+        or SensitivityLevel.low.value,
         source_id=_text(form, "source_id"),
         people=_person_links(form),
     )
@@ -332,11 +346,7 @@ def _csv(raw: str | None) -> list[str]:
 
 
 def _form_list(form, key: str) -> list[str]:
-    return [
-        str(value).strip()
-        for value in form.getlist(key)
-        if str(value).strip()
-    ]
+    return [str(value).strip() for value in form.getlist(key) if str(value).strip()]
 
 
 async def _onboarding_row(db: AsyncSession, session_id: uuid.UUID):
@@ -384,9 +394,7 @@ def _onboarding_entry(section: str, form):
             relationship_type=(
                 _text(form, "relationship_type") or RelationshipType.other.value
             ),
-            certainty=(
-                _text(form, "certainty") or RelationshipStatus.probable.value
-            ),
+            certainty=(_text(form, "certainty") or RelationshipStatus.probable.value),
             source_key=_text(form, "source_key"),
             notes=_text(form, "notes"),
         )
@@ -502,7 +510,9 @@ async def dashboard(request: Request, db: DbSession) -> HTMLResponse:
         "facts": await _count(db, Fact),
         "memories": await _count(db, Memory),
     }
-    return templates.TemplateResponse(request, "dashboard.html", _ctx(request, counts=counts))
+    return templates.TemplateResponse(
+        request, "dashboard.html", _ctx(request, counts=counts)
+    )
 
 
 @router.post("/seed")
@@ -532,6 +542,101 @@ async def seed_example(request: Request, db: DbSession) -> RedirectResponse:
 
 
 # --------------------------------------------------------------------------
+# Instance identity (one-time binding to the assisted person)
+# --------------------------------------------------------------------------
+
+_IDENTITY_STATE_LABELS = {
+    InstanceReadiness.unbound: "Sin vincular",
+    InstanceReadiness.identity_corrupt: "Identidad incoherente",
+    InstanceReadiness.profile_missing: "Falta el perfil conversacional",
+    InstanceReadiness.profile_inactive: "Perfil conversacional inactivo",
+    InstanceReadiness.profile_conflict: "Conflicto de perfiles activos",
+    InstanceReadiness.ready: "Lista para conversar",
+}
+
+
+@router.get("/identity", response_class=HTMLResponse)
+async def instance_identity_page(request: Request, db: DbSession) -> HTMLResponse:
+    resolution = await InstanceIdentityService(db).resolve()
+    return templates.TemplateResponse(
+        request,
+        "instance_identity.html",
+        _ctx(
+            request,
+            resolution=resolution,
+            identity=resolution.identity,
+            state_label=_IDENTITY_STATE_LABELS.get(
+                resolution.state, resolution.state.value
+            ),
+            can_bind=resolution.identity is None,
+        ),
+    )
+
+
+@router.get("/identity/bind", response_class=HTMLResponse)
+async def instance_identity_bind_page(request: Request, db: DbSession) -> HTMLResponse:
+    resolution = await InstanceIdentityService(db).resolve()
+    persons = await PersonRepository(db).list(limit=500)
+    return templates.TemplateResponse(
+        request,
+        "instance_identity_bind.html",
+        _ctx(
+            request,
+            resolution=resolution,
+            identity=resolution.identity,
+            persons=persons,
+            already_bound=resolution.identity is not None,
+        ),
+    )
+
+
+@router.post("/identity/bind")
+async def instance_identity_bind(request: Request, db: DbSession) -> RedirectResponse:
+    form = await request.form()
+    if not _checked(form, "confirm"):
+        return _back(
+            "/admin/identity/bind",
+            error=(
+                "Debes confirmar que entiendes que la vinculación es "
+                "permanente e irreversible."
+            ),
+        )
+    raw_subject = _text(form, "subject_person_id")
+    if raw_subject is None:
+        return _back(
+            "/admin/identity/bind",
+            error="Selecciona la persona asistida antes de continuar.",
+        )
+    try:
+        subject_id = uuid.UUID(raw_subject)
+    except ValueError:
+        return _back(
+            "/admin/identity/bind",
+            error="La persona seleccionada no es válida.",
+        )
+    try:
+        await InstanceIdentityService(db).bind(subject_id)
+    except SubjectPersonNotFoundError:
+        return _back(
+            "/admin/identity/bind",
+            error="La persona seleccionada no existe.",
+        )
+    except InstanceAlreadyBoundError:
+        return _back(
+            "/admin/identity/bind",
+            error=(
+                "La instancia ya está vinculada a una persona y no se puede cambiar."
+            ),
+        )
+    return _back(
+        "/admin/identity",
+        message=(
+            "La instancia se ha vinculado a la persona asistida de forma permanente."
+        ),
+    )
+
+
+# --------------------------------------------------------------------------
 # Admin/family-led onboarding
 # --------------------------------------------------------------------------
 
@@ -556,8 +661,8 @@ async def onboarding_list_page(request: Request, db: DbSession) -> HTMLResponse:
         )
     extra: dict = {}
     if invalid:
-        extra["error"] = (
-            "Hay borradores guardados con datos inválidos: " + "; ".join(invalid)
+        extra["error"] = "Hay borradores guardados con datos inválidos: " + "; ".join(
+            invalid
         )
     return templates.TemplateResponse(
         request, "onboarding_list.html", _ctx(request, items=items, **extra)
@@ -788,15 +893,21 @@ async def claim_groups_page(
 
 
 @router.get("/claim-groups/{group_id}", response_class=HTMLResponse)
-async def claim_group_detail(request: Request, db: DbSession, group_id: uuid.UUID) -> HTMLResponse:
+async def claim_group_detail(
+    request: Request, db: DbSession, group_id: uuid.UUID
+) -> HTMLResponse:
     group = await ClaimGroupRepository(db).get_with_members(group_id)
     if group is None:
-        raise HTTPException(status_code=404, detail="Grupo de afirmaciones no encontrado")
+        raise HTTPException(
+            status_code=404, detail="Grupo de afirmaciones no encontrado"
+        )
     persons = await PersonRepository(db).list(limit=500)
     sources = await SourceRepository(db).list(limit=500)
     claims = group.claims
     if claims:
-        earliest = min(claims, key=lambda claim: (claim.first_seen_at, claim.created_at, claim.id))
+        earliest = min(
+            claims, key=lambda claim: (claim.first_seen_at, claim.created_at, claim.id)
+        )
         default_text = earliest.original_text
     else:
         default_text = group.canonical_text
@@ -856,7 +967,9 @@ async def claim_group_merge(
     try:
         target_group_id = uuid.UUID(raw_target)
     except ValueError:
-        return _back(detail_url, error="El identificador del grupo de destino no es válido")
+        return _back(
+            detail_url, error="El identificador del grupo de destino no es válido"
+        )
     try:
         survivor = await ClaimGroupMergeService(db).merge(
             group_id,
@@ -921,15 +1034,21 @@ async def knowledge_gaps_page(
     return templates.TemplateResponse(
         request,
         "knowledge_gaps.html",
-        _ctx(request, gaps=gaps, filter_status=status, status_options=KnowledgeGapStatus),
+        _ctx(
+            request, gaps=gaps, filter_status=status, status_options=KnowledgeGapStatus
+        ),
     )
 
 
 @router.get("/knowledge-gaps/{gap_id}", response_class=HTMLResponse)
-async def knowledge_gap_detail(request: Request, db: DbSession, gap_id: uuid.UUID) -> HTMLResponse:
+async def knowledge_gap_detail(
+    request: Request, db: DbSession, gap_id: uuid.UUID
+) -> HTMLResponse:
     gap = await KnowledgeGapRepository(db).get(gap_id)
     if gap is None:
-        raise HTTPException(status_code=404, detail="Brecha de conocimiento no encontrada")
+        raise HTTPException(
+            status_code=404, detail="Brecha de conocimiento no encontrada"
+        )
     persons = await PersonRepository(db).list(limit=500)
     facts = await FactRepository(db).list(limit=500)
     sources = await SourceRepository(db).list(limit=500)
@@ -1088,7 +1207,9 @@ async def persons_create(request: Request, db: DbSession) -> RedirectResponse:
         person = await PersonRepository(db).create(payload)
     except (ValidationError, SQLAlchemyError) as exc:
         return _back("/admin/persons", error=_error_text(exc))
-    return _back("/admin/persons", message=f"Se ha creado la persona {person.display_name}")
+    return _back(
+        "/admin/persons", message=f"Se ha creado la persona {person.display_name}"
+    )
 
 
 @router.post("/persons/{person_id}/primary-media")
@@ -1107,7 +1228,10 @@ async def persons_set_primary_media(
         try:
             media_id = uuid.UUID(raw)
         except ValueError:
-            return _back("/admin/persons", error="El identificador del recurso multimedia no es válido")
+            return _back(
+                "/admin/persons",
+                error="El identificador del recurso multimedia no es válido",
+            )
         if await MediaRepository(db).get(media_id) is None:
             return _back("/admin/persons", error="Recurso multimedia no encontrado")
     person = await PersonRepository(db).set_primary_media(person_id, media_id)
@@ -1291,7 +1415,9 @@ async def embeddings_page(request: Request, db: DbSession) -> HTMLResponse:
 
 
 @router.post("/embeddings/backfill")
-async def embeddings_backfill(request: Request, db: DbSession, embedder: EmbedderDep) -> RedirectResponse:
+async def embeddings_backfill(
+    request: Request, db: DbSession, embedder: EmbedderDep
+) -> RedirectResponse:
     try:
         processed = await MemoryEmbeddingBackfillService(
             embedder=embedder, memory_repo=MemoryRepository(db)

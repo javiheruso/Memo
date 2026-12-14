@@ -26,7 +26,7 @@ import uuid
 from typing import Annotated
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -39,6 +39,11 @@ from app.api.deps import (
     InterpreterDep,
     ResponderDep,
     get_db,
+)
+from app.api.instance_guard import (
+    ChatInstanceNotReadyError,
+    chat_cookie_instance_id,
+    require_chat_instance,
 )
 from app.repositories.conversation import (
     ConversationAccessDenied,
@@ -99,11 +104,22 @@ def _notice_for(result: ChatResult) -> str | None:
     return None
 
 
+def _unavailable(request: Request) -> HTMLResponse:
+    return templates.TemplateResponse(
+        request, "chat_unavailable.html", {}, status_code=503
+    )
+
+
 @router.get("", response_class=HTMLResponse)
 async def chat_page(request: Request, db: DbSession) -> HTMLResponse:
+    try:
+        resolution = await require_chat_instance(db)
+    except ChatInstanceNotReadyError:
+        return _unavailable(request)
+    instance_id = chat_cookie_instance_id(resolution)
     conversation_id = _conversation_id_from_cookie(request)
     owner_session_id = read_chat_session_id(
-        request.cookies.get(CHAT_SESSION_COOKIE_NAME)
+        request.cookies.get(CHAT_SESSION_COOKIE_NAME), instance_id
     )
     messages = []
     active_conversation_id = ""
@@ -137,13 +153,18 @@ async def chat_send(
     claim_extractor: ClaimExtractorDep,
     claim_grouper: ClaimGrouperDep,
     claim_contradiction_detector: ClaimContradictionDetectorDep,
-) -> RedirectResponse:
+) -> Response:
+    try:
+        resolution = await require_chat_instance(db)
+    except ChatInstanceNotReadyError:
+        return _unavailable(request)
+    instance_id = chat_cookie_instance_id(resolution)
     form = await request.form()
     text = str(form.get("message") or "").strip()
     if not text:
         return _back(error="Escribe un mensaje antes de enviar.")
 
-    owner_session_id = resolve_chat_session_id(request)
+    owner_session_id = resolve_chat_session_id(request, instance_id)
     conversation_id = _conversation_id_from_cookie(request)
     service = ConversationService(
         db,
@@ -195,7 +216,7 @@ async def chat_send(
         return _back(error="Algo ha ido mal al guardar el mensaje. Inténtalo de nuevo.")
 
     response = _back(notice=_notice_for(result))
-    set_chat_session_cookie(response, owner_session_id)
+    set_chat_session_cookie(response, owner_session_id, instance_id)
     set_chat_conversation_cookie(response, result.conversation_id)
     return response
 

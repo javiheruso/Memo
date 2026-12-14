@@ -24,14 +24,10 @@ SESSION_COOKIE = "memo_chat_session"
 
 
 def _second_client() -> AsyncClient:
-    return AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test"
-    )
+    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
 
 
-async def _message_count(
-    db_session: AsyncSession, conversation_id: uuid.UUID
-) -> int:
+async def _message_count(db_session: AsyncSession, conversation_id: uuid.UUID) -> int:
     return (
         await db_session.execute(
             select(func.count())
@@ -43,13 +39,17 @@ async def _message_count(
 
 def test_chat_session_cookie_rejects_tampering() -> None:
     session_id = uuid.uuid4()
-    value = issue_chat_session_cookie(session_id)
-    raw, _, signature = value.partition(".")
+    instance_id = uuid.uuid4()
+    value = issue_chat_session_cookie(session_id, instance_id)
+    key_id, raw_instance, raw_session, signature = value.split(".")
 
-    assert read_chat_session_id(value) == session_id
-    assert read_chat_session_id(str(session_id)) is None
-    tampered = f"{raw}.{'0' if signature[0] != '0' else '1'}{signature[1:]}"
-    assert read_chat_session_id(tampered) is None
+    assert read_chat_session_id(value, instance_id) == session_id
+    assert read_chat_session_id(str(session_id), instance_id) is None
+    tampered = (
+        f"{key_id}.{raw_instance}.{raw_session}."
+        f"{'0' if signature[0] != '0' else '1'}{signature[1:]}"
+    )
+    assert read_chat_session_id(tampered, instance_id) is None
 
 
 async def test_api_rejects_a_conversation_owned_by_another_client(
@@ -109,9 +109,7 @@ async def test_web_chat_ignores_a_foreign_conversation_cookie(
         )
 
     assert continued.status_code == 303
-    new_conversation_id = uuid.UUID(
-        continued.cookies.get(CONVERSATION_COOKIE)
-    )
+    new_conversation_id = uuid.UUID(continued.cookies.get(CONVERSATION_COOKIE))
     assert new_conversation_id != conversation_id
     assert await _message_count(db_session, conversation_id) == 2
 
