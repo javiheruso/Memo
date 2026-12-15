@@ -11,6 +11,7 @@ from app.schemas.fact import FactCreate
 
 class FactRepository(SQLRepository[Fact]):
     model = Fact
+    load_options = (joinedload(Fact.source),)
 
     async def create(
         self,

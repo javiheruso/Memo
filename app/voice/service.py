@@ -34,6 +34,7 @@ from app.embeddings.base import Embedder
 from app.llm.base import Responder
 from app.llm.interpreter import Interpreter
 from app.models import KnowledgeGap
+from app.relational.retriever import AuthorizedScope
 from app.repositories.conversation import ResponseSourceRef
 from app.retrieval.entity_resolver import Resolution
 from app.services.conversation import ConversationService
@@ -81,6 +82,9 @@ class VoiceService:
         interpreter: Interpreter | None = None,
         stt: SpeechToText | None = None,
         tts: TextToSpeech | None = None,
+        authorized_scope: AuthorizedScope | None = None,
+        authorized_subject_id: uuid.UUID | None = None,
+        authorized_profile_id: uuid.UUID | None = None,
     ) -> None:
         self._conversation = ConversationService(
             session,
@@ -90,6 +94,9 @@ class VoiceService:
             claim_grouper=claim_grouper,
             claim_contradiction_detector=claim_contradiction_detector,
             interpreter=interpreter,
+            authorized_scope=authorized_scope,
+            authorized_subject_id=authorized_subject_id,
+            authorized_profile_id=authorized_profile_id,
         )
         self._stt = stt
         self._tts = tts
@@ -110,6 +117,11 @@ class VoiceService:
         speech synthesis runs. This keeps a slow or failing TTS provider from
         hiding a turn that was already stored.
         """
+        # Validate the active profile/admission before any STT/provider call.
+        # handle_user_message revalidates after transcription for fail-closed
+        # protection if authorization changes during the provider call.
+        await self._conversation.validate_profile_authorization()
+
         text_input = text.strip() if text and text.strip() else None
 
         transcript = await self._transcribe(audio, audio_content_type)

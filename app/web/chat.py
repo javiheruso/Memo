@@ -41,10 +41,15 @@ from app.api.deps import (
     get_db,
 )
 from app.api.instance_guard import (
+    ChatAuthorizationUnavailableError,
     ChatInstanceNotReadyError,
-    chat_cookie_instance_id,
-    require_chat_instance,
+    ChatSessionInvalidError,
+    establish_protected_chat_session,
+    legacy_chat_lab_enabled,
+    legacy_lab_cookie_instance_id,
+    require_legacy_lab_chat_instance,
 )
+from app.domain.conversation_window import SourceSnapshot
 from app.repositories.conversation import (
     ConversationAccessDenied,
     ConversationRepository,
@@ -58,7 +63,13 @@ from app.security import (
     set_chat_conversation_cookie,
     set_chat_session_cookie,
 )
-from app.services.conversation import ChatResult, ConversationService
+from app.services.admission import AdmissionUnavailableError, EvidenceAdmission
+from app.services.conversation import (
+    UNAVAILABLE_RESPONSE_TEXT,
+    ChatResult,
+    ConversationService,
+    stored_sources_authorized,
+)
 from app.web.assets import asset_url
 
 logger = logging.getLogger(__name__)
@@ -110,17 +121,69 @@ def _unavailable(request: Request) -> HTMLResponse:
     )
 
 
+async def _project_history_messages(
+    db: AsyncSession,
+    admission: EvidenceAdmission,
+    messages,
+) -> list[dict[str, str]]:
+    projected: list[dict[str, str]] = []
+    for message in messages:
+        text = message.text
+        if message.speaker == "assistant" and message.response_sources:
+            sources = [
+                SourceSnapshot(
+                    entity_type=source.source_entity_type,
+                    entity_id=source.source_entity_id,
+                    usage_type=source.usage_type,
+                )
+                for source in message.response_sources
+            ]
+            if not await stored_sources_authorized(db, admission, sources):
+                text = UNAVAILABLE_RESPONSE_TEXT
+        projected.append({"speaker": message.speaker, "text": text})
+    return projected
+
+
 @router.get("", response_class=HTMLResponse)
 async def chat_page(request: Request, db: DbSession) -> HTMLResponse:
-    try:
-        resolution = await require_chat_instance(db)
-    except ChatInstanceNotReadyError:
-        return _unavailable(request)
-    instance_id = chat_cookie_instance_id(resolution)
+    admission: EvidenceAdmission | None = None
+    if legacy_chat_lab_enabled():
+        try:
+            resolution = await require_legacy_lab_chat_instance(db)
+        except ChatInstanceNotReadyError:
+            return _unavailable(request)
+        instance_id = legacy_lab_cookie_instance_id(resolution)
+        owner_session_id = read_chat_session_id(
+            request.cookies.get(CHAT_SESSION_COOKIE_NAME), instance_id
+        )
+        protected_session_id = None
+    else:
+        try:
+            boundary = await establish_protected_chat_session(request, db)
+        except (
+            ChatInstanceNotReadyError,
+            ChatSessionInvalidError,
+            ChatAuthorizationUnavailableError,
+        ):
+            return _unavailable(request)
+        instance_id = boundary.instance_id
+        owner_session_id = boundary.session_id
+        protected_session_id = boundary.session_id
+        try:
+            admission = EvidenceAdmission(
+                boundary.scope,
+                subject_person_id=boundary.subject_person_id,
+                profile_id=boundary.profile_id,
+            )
+        except Exception as exc:  # noqa: BLE001 - fail closed at boundary
+            logger.warning(
+                "protected chat admission unavailable (%s)",
+                type(exc).__name__,
+            )
+            return _unavailable(request)
+        if not admission.admit_profile(boundary.resolution.profile):
+            return _unavailable(request)
     conversation_id = _conversation_id_from_cookie(request)
-    owner_session_id = read_chat_session_id(
-        request.cookies.get(CHAT_SESSION_COOKIE_NAME), instance_id
-    )
     messages = []
     active_conversation_id = ""
     if conversation_id is not None and owner_session_id is not None:
@@ -130,8 +193,10 @@ async def chat_page(request: Request, db: DbSession) -> HTMLResponse:
         )
         if conversation is not None:
             messages = await repository.list_messages(conversation.id)
+            if admission is not None:
+                messages = await _project_history_messages(db, admission, messages)
             active_conversation_id = str(conversation.id)
-    return templates.TemplateResponse(
+    response = templates.TemplateResponse(
         request,
         "chat.html",
         {
@@ -141,6 +206,9 @@ async def chat_page(request: Request, db: DbSession) -> HTMLResponse:
             "error": request.query_params.get("error"),
         },
     )
+    if protected_session_id is not None:
+        set_chat_session_cookie(response, protected_session_id, instance_id)
+    return response
 
 
 @router.post("")
@@ -154,28 +222,47 @@ async def chat_send(
     claim_grouper: ClaimGrouperDep,
     claim_contradiction_detector: ClaimContradictionDetectorDep,
 ) -> Response:
-    try:
-        resolution = await require_chat_instance(db)
-    except ChatInstanceNotReadyError:
-        return _unavailable(request)
-    instance_id = chat_cookie_instance_id(resolution)
+    if legacy_chat_lab_enabled():
+        try:
+            resolution = await require_legacy_lab_chat_instance(db)
+        except ChatInstanceNotReadyError:
+            return _unavailable(request)
+        instance_id = legacy_lab_cookie_instance_id(resolution)
+        owner_session_id = resolve_chat_session_id(request, instance_id)
+        scope_kwargs = {}
+    else:
+        try:
+            boundary = await establish_protected_chat_session(request, db)
+        except (
+            ChatInstanceNotReadyError,
+            ChatSessionInvalidError,
+            ChatAuthorizationUnavailableError,
+        ):
+            return _unavailable(request)
+        instance_id = boundary.instance_id
+        owner_session_id = boundary.session_id
+        scope_kwargs = {
+            "authorized_scope": boundary.scope,
+            "authorized_subject_id": boundary.subject_person_id,
+            "authorized_profile_id": boundary.profile_id,
+        }
     form = await request.form()
     text = str(form.get("message") or "").strip()
     if not text:
         return _back(error="Escribe un mensaje antes de enviar.")
 
-    owner_session_id = resolve_chat_session_id(request, instance_id)
     conversation_id = _conversation_id_from_cookie(request)
-    service = ConversationService(
-        db,
-        responder,
-        embedder=embedder,
-        claim_extractor=claim_extractor,
-        claim_grouper=claim_grouper,
-        claim_contradiction_detector=claim_contradiction_detector,
-        interpreter=interpreter,
-    )
     try:
+        service = ConversationService(
+            db,
+            responder,
+            embedder=embedder,
+            claim_extractor=claim_extractor,
+            claim_grouper=claim_grouper,
+            claim_contradiction_detector=claim_contradiction_detector,
+            interpreter=interpreter,
+            **scope_kwargs,
+        )
         result = await service.handle_user_message(
             text=text,
             conversation_id=conversation_id,
@@ -196,6 +283,9 @@ async def chat_send(
                 conversation_id=None,
                 owner_session_id=str(owner_session_id),
             )
+        except AdmissionUnavailableError:
+            await db.rollback()
+            return _unavailable(request)
         except Exception as exc:  # noqa: BLE001 - safe UI error path
             await db.rollback()
             logger.error(
@@ -206,6 +296,9 @@ async def chat_send(
             return _back(
                 error="Algo ha ido mal al guardar el mensaje. Inténtalo de nuevo."
             )
+    except AdmissionUnavailableError:
+        await db.rollback()
+        return _unavailable(request)
     except Exception as exc:  # noqa: BLE001 - safe UI error path
         await db.rollback()
         logger.error(

@@ -1,4 +1,5 @@
 from collections.abc import AsyncGenerator
+from pathlib import Path
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -15,6 +16,50 @@ from app.core.config import settings
 from app.db.base import Base
 from app.main import app
 from tests.fixtures.universe import SeedUniverse, seed_universe
+
+# Historical endpoint tests that intentionally exercise the pre-S3.3
+# conversation flow. New/protected S3.3 tests and any unlisted test module keep
+# the product default (protected).
+_LEGACY_LAB_TEST_FILES = frozenset(
+    {
+        "test_admin_auth.py",
+        "test_admin_ui.py",
+        "test_chat_api.py",
+        "test_chat_ui.py",
+        "test_claim_contradictions.py",
+        "test_claim_group_merge.py",
+        "test_claim_group_review.py",
+        "test_claim_grouping.py",
+        "test_claims.py",
+        "test_conversation_ownership_and_logs.py",
+        "test_disambiguation.py",
+        "test_instance_identity.py",
+        "test_interpreter.py",
+        "test_llm_responder.py",
+        "test_materialization.py",
+        "test_media.py",
+        "test_natural_conversation_demo.py",
+        "test_onboarding_api.py",
+        "test_postgres_profile.py",
+        "test_static_asset_versioning.py",
+        "test_voice_api.py",
+    }
+)
+
+
+@pytest.fixture(autouse=True)
+def _chat_flow_default(request, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep historical endpoint tests on the explicit lab legacy flow.
+
+    The application default is protected. Only the known historical test
+    modules above opt into the server-side development laboratory flow; tests
+    marked ``protected_chat`` and any new/unlisted module use the protected
+    default.
+    """
+    module_name = Path(str(request.node.path)).name
+    protected = request.node.get_closest_marker("protected_chat") is not None
+    legacy = module_name in _LEGACY_LAB_TEST_FILES and not protected
+    monkeypatch.setattr(settings, "chat_legacy_lab", legacy)
 
 
 @pytest.fixture(scope="session")
@@ -36,7 +81,9 @@ async def postgres_engine() -> AsyncEngine | None:
 
 
 @pytest.fixture
-async def db_engine(postgres_engine: AsyncEngine | None) -> AsyncGenerator[AsyncEngine, None]:
+async def db_engine(
+    postgres_engine: AsyncEngine | None,
+) -> AsyncGenerator[AsyncEngine, None]:
     if postgres_engine is not None:
         await _truncate_all(postgres_engine)
         yield postgres_engine
@@ -85,6 +132,8 @@ async def app_client(db_engine: AsyncEngine) -> AsyncGenerator[AsyncClient, None
             yield session
 
     app.dependency_overrides[get_db] = override_get_db
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
         yield client
     app.dependency_overrides.clear()

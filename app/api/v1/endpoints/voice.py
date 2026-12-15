@@ -27,9 +27,13 @@ from app.api.deps import (
     get_db,
 )
 from app.api.instance_guard import (
+    ChatAuthorizationUnavailableError,
     ChatInstanceNotReadyError,
-    chat_cookie_instance_id,
-    require_chat_instance,
+    ChatSessionInvalidError,
+    establish_protected_chat_session,
+    legacy_chat_lab_enabled,
+    legacy_lab_cookie_instance_id,
+    require_legacy_lab_chat_instance,
 )
 from app.core.config import settings
 from app.repositories.conversation import ConversationAccessDenied
@@ -45,6 +49,7 @@ from app.security import (
     set_chat_conversation_cookie,
     set_chat_session_cookie,
 )
+from app.services.admission import AdmissionUnavailableError
 from app.voice.audio import (
     is_allowed_audio_content_type,
     normalize_audio_content_type,
@@ -120,13 +125,34 @@ async def chat_voice(
     text: Annotated[str | None, Form()] = None,
     conversation_id: Annotated[uuid.UUID | None, Form()] = None,
 ) -> VoiceResponse:
-    try:
-        resolution = await require_chat_instance(db)
-    except ChatInstanceNotReadyError as exc:
-        raise HTTPException(
-            status_code=503, detail="Conversation service unavailable"
-        ) from exc
-    instance_id = chat_cookie_instance_id(resolution)
+    if legacy_chat_lab_enabled():
+        try:
+            resolution = await require_legacy_lab_chat_instance(db)
+        except ChatInstanceNotReadyError as exc:
+            raise HTTPException(
+                status_code=503, detail="Conversation service unavailable"
+            ) from exc
+        instance_id = legacy_lab_cookie_instance_id(resolution)
+        owner_session_id = resolve_chat_session_id(request, instance_id)
+        scope_kwargs = {}
+    else:
+        try:
+            boundary = await establish_protected_chat_session(request, db)
+        except (
+            ChatInstanceNotReadyError,
+            ChatSessionInvalidError,
+            ChatAuthorizationUnavailableError,
+        ) as exc:
+            raise HTTPException(
+                status_code=503, detail="Conversation service unavailable"
+            ) from exc
+        instance_id = boundary.instance_id
+        owner_session_id = boundary.session_id
+        scope_kwargs = {
+            "authorized_scope": boundary.scope,
+            "authorized_subject_id": boundary.subject_person_id,
+            "authorized_profile_id": boundary.profile_id,
+        }
 
     audio_bytes = None
     audio_content_type = None
@@ -142,19 +168,19 @@ async def chat_voice(
         if len(audio_bytes) > settings.voice_max_audio_bytes:
             raise HTTPException(status_code=413, detail="Audio upload too large")
 
-    owner_session_id = resolve_chat_session_id(request, instance_id)
-    service = VoiceService(
-        db,
-        responder,
-        embedder=embedder,
-        claim_extractor=claim_extractor,
-        claim_grouper=claim_grouper,
-        claim_contradiction_detector=claim_contradiction_detector,
-        interpreter=interpreter,
-        stt=stt,
-        tts=tts,
-    )
     try:
+        service = VoiceService(
+            db,
+            responder,
+            embedder=embedder,
+            claim_extractor=claim_extractor,
+            claim_grouper=claim_grouper,
+            claim_contradiction_detector=claim_contradiction_detector,
+            interpreter=interpreter,
+            stt=stt,
+            tts=tts,
+            **scope_kwargs,
+        )
         result = await service.persist_turn(
             text=text,
             audio=audio_bytes,
@@ -166,6 +192,10 @@ async def chat_voice(
         raise HTTPException(status_code=404, detail="Conversation not found") from exc
     except VoiceInputError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except AdmissionUnavailableError as exc:
+        raise HTTPException(
+            status_code=503, detail="Conversation service unavailable"
+        ) from exc
 
     # The turn is already committed. Point the browser at it before optional
     # synthesis so a slow, failing or unexpected TTS error can never hide the

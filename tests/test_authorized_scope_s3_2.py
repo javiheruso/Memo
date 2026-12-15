@@ -29,6 +29,7 @@ from starlette.requests import Request
 
 from app.api.instance_guard import (
     DEVELOPMENT_UNBOUND_INSTANCE_ID,
+    ChatInstanceNotReadyError,
     require_chat_instance,
 )
 from app.core.config import settings
@@ -976,7 +977,7 @@ async def test_builder_rejects_empty_universe_and_missing_subject(
         await AuthorizedScopeBuilder(db_session).build(resolution, validated)
 
 
-async def test_development_unbound_fallback_never_creates_authorization(
+async def test_development_unbound_never_reaches_protected_scope(
     db_session: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -986,8 +987,12 @@ async def test_development_unbound_fallback_never_creates_authorization(
     monkeypatch.setattr(settings, "chat_session_key_id", "v1")
     monkeypatch.setattr(settings, "chat_session_previous_keys", {})
 
-    resolution = await require_chat_instance(db_session)
-    assert resolution.state is InstanceReadiness.unbound
+    # S3.3 removed the development/unbound fallback from the protected guard.
+    with pytest.raises(ChatInstanceNotReadyError) as boundary_error:
+        await require_chat_instance(db_session)
+    assert boundary_error.value.state is InstanceReadiness.unbound
+
+    resolution = InstanceResolution(state=InstanceReadiness.unbound)
     cookie = issue_chat_session_cookie(
         uuid.uuid4(),
         DEVELOPMENT_UNBOUND_INSTANCE_ID,

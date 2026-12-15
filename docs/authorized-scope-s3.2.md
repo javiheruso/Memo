@@ -6,9 +6,10 @@ already-`ready` S3.1 `InstanceResolution` plus a `ValidatedChatSession`, always
 re-resolves and compares the persisted instance identity, verifies the session
 proof, and returns a fixed server-owned scope over the current database's
 person ids.
-This slice is not wired to `ConversationService`, `ContextBuilder`, retrieval,
-endpoints or the relational retriever's production paths, and it does not
-provide global conversational protection.
+S3.2 itself introduces only this builder and typed validator. Its protected
+consumption by `ConversationService`, `ContextBuilder`, retrieval and the
+chat/web/voice boundaries was added later in S3.3; see
+`docs/authorized-admission-s3.3.md` for that map and admission contract.
 
 ## Quick path
 
@@ -192,18 +193,19 @@ relationship type `other` is excluded.
 
 ## Explicitly out of scope and limits
 
-- **S3.3 is not implemented.** The scope is not passed to
-  `ConversationService`, `ContextBuilder`, `IntentRouter`, retrieval, prompts,
-  responders, chat/voice routes or any public endpoint.
-- **No global conversational protection is claimed.** Current conversational
-  and retrieval flows do not consume S3.2 yet.
-- `app/relational/retriever.py`, `app/security.py`, `app/policies/`,
-  `ConversationService`, retrieval/context building, endpoints and routes were
-  not modified.
+- **S3.3 was implemented in a later change.** The protected chat/web/voice
+  boundary consumes this scope; see `docs/authorized-admission-s3.3.md` for the
+  admission map, contract, limits and evaluation.
+- **No global conversational protection beyond the protected boundary is
+  claimed.** B2 remains isolated from `ConversationService`.
+- S3.2 itself did not modify `app/relational/retriever.py`, `app/security.py`,
+  `app/policies/`, `ConversationService`, retrieval/context building, endpoints
+  or routes. S3.3 later wired the protected boundary and admission; see
+  `docs/authorized-admission-s3.3.md`.
 - No migration, index, dependency, configuration, `.env`, `recursos/`, Docker
-  or real PostgreSQL database change was made. Validation used isolated SQLite
-  only; live PostgreSQL verification remains for the authorized test-database
-  actor.
+  or real PostgreSQL database change was made. S3.2 validation used isolated
+  SQLite only; the later S3.3 protected tests are also verified against an
+  isolated disposable PostgreSQL + pgvector test database.
 - No person-level sensitivity, event sensitivity, role catalog, RBAC or
   multi-tenancy was added. The closed role allowlist uses canonical constants
   covering the current stored product roles, including the demo/natural
@@ -213,16 +215,17 @@ relationship type `other` is excluded.
 
 ## S3.3 handoff map
 
-S3.3 can wire this boundary in a separate reviewable change:
+S3.3 later wired this boundary in a separate reviewable change, completing
+these steps:
 
 1. Resolve readiness and validate the cookie at each protected boundary.
 2. Call `build_authorized_scope` per operation, never cache the scope.
-3. Pass the built scope into the conversation/retrieval integration chosen for
-   S3.3 without widening its allowlists or flags.
+3. Pass the built scope into the protected conversation/retrieval admission
+   without widening its allowlists or flags.
 4. Add endpoint/conversation tests proving denied states and blocked evidence
    never reach context, prompts or responses.
-5. Re-verify the scoped path against PostgreSQL only in an explicitly
-   authorized test environment.
+5. Verify the scoped path against an isolated PostgreSQL test database when
+   the authorized test environment is available.
 
 ## Verification
 

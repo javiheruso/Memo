@@ -54,6 +54,7 @@ from app.schemas.person import PersonCreate
 from app.schemas.profile import ConversationProfileCreate, SensitiveTopicCreate
 from app.schemas.relationship import RelationshipCreate
 from app.schemas.source import SourceCreate
+from app.services.instance_identity import InstanceIdentityService
 
 DEFAULT_DEMO_DB_PATH = (
     Path(tempfile.gettempdir()) / "memo-natural-conversation" / "memo-demo.sqlite3"
@@ -70,13 +71,9 @@ def ensure_safe_demo_path(path: str | Path) -> Path:
     """Return the resolved path or refuse to touch a non-demo database."""
     resolved = Path(path).expanduser().resolve()
     if resolved.suffix != ".sqlite3":
-        raise UnsafeDemoDatabase(
-            "The demo database must be an explicit .sqlite3 file."
-        )
+        raise UnsafeDemoDatabase("The demo database must be an explicit .sqlite3 file.")
     if "demo" not in resolved.name.lower():
-        raise UnsafeDemoDatabase(
-            "The demo database file name must contain 'demo'."
-        )
+        raise UnsafeDemoDatabase("The demo database file name must contain 'demo'.")
     if resolved.name.lower() in {"memo.sqlite3", "memo_test.sqlite3"}:
         raise UnsafeDemoDatabase("Refusing the ordinary application database name.")
     if any(token in resolved.name.lower() for token in ("prod", "dev", "test")):
@@ -198,6 +195,7 @@ async def seed_natural_demo(session: AsyncSession) -> NaturalDemoUniverse:
             title="Boda de Carmen y Antonio",
             approx_date=date(1962, 6, 1),
             place_text="Santa Pola",
+            sensitivity_level=SensitivityLevel.low,
             source_id=universe.source_ids["old_photos"],
             people=[
                 MediaPersonCreate(
@@ -216,6 +214,7 @@ async def seed_natural_demo(session: AsyncSession) -> NaturalDemoUniverse:
             person_b_id=universe.person_ids["antonio"],
             relationship_type=RelationshipType.spouse_of,
             status=RelationshipStatus.verified,
+            sensitivity_level=SensitivityLevel.low,
             source_id=universe.source_ids["family_records"],
         ),
         "maria_carmen": RelationshipCreate(
@@ -223,6 +222,7 @@ async def seed_natural_demo(session: AsyncSession) -> NaturalDemoUniverse:
             person_b_id=universe.person_ids["carmen"],
             relationship_type=RelationshipType.child_of,
             status=RelationshipStatus.verified,
+            sensitivity_level=SensitivityLevel.low,
             source_id=universe.source_ids["family_records"],
         ),
         "javi_carmen": RelationshipCreate(
@@ -230,6 +230,7 @@ async def seed_natural_demo(session: AsyncSession) -> NaturalDemoUniverse:
             person_b_id=universe.person_ids["carmen"],
             relationship_type=RelationshipType.grandchild_of,
             status=RelationshipStatus.verified,
+            sensitivity_level=SensitivityLevel.low,
             source_id=universe.source_ids["family_records"],
         ),
         "paco_antonio": RelationshipCreate(
@@ -237,6 +238,7 @@ async def seed_natural_demo(session: AsyncSession) -> NaturalDemoUniverse:
             person_b_id=universe.person_ids["antonio"],
             relationship_type=RelationshipType.friend_of,
             status=RelationshipStatus.verified,
+            sensitivity_level=SensitivityLevel.low,
             source_id=universe.source_ids["old_photos"],
         ),
         # Pending friendship: stored but not answerable until reviewed.
@@ -259,6 +261,7 @@ async def seed_natural_demo(session: AsyncSession) -> NaturalDemoUniverse:
             fact_type="residencia",
             value_text="Guardamar de la Safor",
             status=FactStatus.verified,
+            sensitivity_level=SensitivityLevel.low,
             source_id=universe.source_ids["family_records"],
         ),
         "antonio_hobby": FactCreate(
@@ -266,6 +269,7 @@ async def seed_natural_demo(session: AsyncSession) -> NaturalDemoUniverse:
             fact_type="aficion",
             value_text="pescar",
             status=FactStatus.verified,
+            sensitivity_level=SensitivityLevel.low,
             source_id=universe.source_ids["shared_by_carmen"],
         ),
         "antonio_occupation": FactCreate(
@@ -273,6 +277,7 @@ async def seed_natural_demo(session: AsyncSession) -> NaturalDemoUniverse:
             fact_type="oficio",
             value_text="marinero",
             status=FactStatus.verified,
+            sensitivity_level=SensitivityLevel.low,
             source_id=universe.source_ids["shared_by_carmen"],
         ),
         "carmen_move": FactCreate(
@@ -281,6 +286,7 @@ async def seed_natural_demo(session: AsyncSession) -> NaturalDemoUniverse:
             value_text="Se mudó a Santa Pola en 1985",
             value_date=date(1985, 1, 1),
             status=FactStatus.verified,
+            sensitivity_level=SensitivityLevel.low,
             source_id=universe.source_ids["shared_by_carmen"],
         ),
         "carmen_preference": FactCreate(
@@ -288,6 +294,7 @@ async def seed_natural_demo(session: AsyncSession) -> NaturalDemoUniverse:
             fact_type="aficion",
             value_text="coser",
             status=FactStatus.verified,
+            sensitivity_level=SensitivityLevel.low,
             source_id=universe.source_ids["shared_by_carmen"],
         ),
         "maria_occupation": FactCreate(
@@ -295,6 +302,7 @@ async def seed_natural_demo(session: AsyncSession) -> NaturalDemoUniverse:
             fact_type="oficio",
             value_text="maestra",
             status=FactStatus.verified,
+            sensitivity_level=SensitivityLevel.low,
             source_id=universe.source_ids["family_records"],
         ),
         # Probable, not confirmed: the responder must phrase it as uncertain.
@@ -303,6 +311,7 @@ async def seed_natural_demo(session: AsyncSession) -> NaturalDemoUniverse:
             fact_type="oficio",
             value_text="panadero",
             status=FactStatus.probable,
+            sensitivity_level=SensitivityLevel.low,
             source_id=universe.source_ids["recorded_conversation"],
         ),
         # Pending opinion: must be withheld from answers until reviewed.
@@ -323,8 +332,7 @@ async def seed_natural_demo(session: AsyncSession) -> NaturalDemoUniverse:
         "fishing": MemoryCreate(
             title="Tardes de pesca",
             narrative=(
-                "Carmen recuerda las tardes de pesca con Antonio y Paco "
-                "en Guardamar."
+                "Carmen recuerda las tardes de pesca con Antonio y Paco en Guardamar."
             ),
             approx_period_text="finales de los setenta",
             place_text="Guardamar",
@@ -335,16 +343,13 @@ async def seed_natural_demo(session: AsyncSession) -> NaturalDemoUniverse:
                 MemoryPersonCreate(
                     person_id=universe.person_ids["antonio"], role="marido"
                 ),
-                MemoryPersonCreate(
-                    person_id=universe.person_ids["paco"], role="amigo"
-                ),
+                MemoryPersonCreate(person_id=universe.person_ids["paco"], role="amigo"),
             ],
         ),
         "dancing": MemoryCreate(
             title="Bailes de los sábados",
             narrative=(
-                "Carmen y Antonio bailaban juntos en el salón del pueblo "
-                "los sábados."
+                "Carmen y Antonio bailaban juntos en el salón del pueblo los sábados."
             ),
             approx_period_text="años setenta",
             place_text="Santa Pola",
@@ -366,16 +371,12 @@ async def seed_natural_demo(session: AsyncSession) -> NaturalDemoUniverse:
             sensitivity_level=SensitivityLevel.low,
             source_id=universe.source_ids["shared_by_carmen"],
             people=[
-                MemoryPersonCreate(
-                    person_id=universe.person_ids["maria"], role="hija"
-                )
+                MemoryPersonCreate(person_id=universe.person_ids["maria"], role="hija")
             ],
         ),
         "move": MemoryCreate(
             title="La mudanza",
-            narrative=(
-                "La familia se mudó de Guardamar a Santa Pola en 1985."
-            ),
+            narrative=("La familia se mudó de Guardamar a Santa Pola en 1985."),
             approx_period_text="1985",
             place_text="Santa Pola",
             memory_status=MemoryStatus.consolidated,
@@ -385,9 +386,7 @@ async def seed_natural_demo(session: AsyncSession) -> NaturalDemoUniverse:
                 MemoryPersonCreate(
                     person_id=universe.person_ids["carmen"], role="madre"
                 ),
-                MemoryPersonCreate(
-                    person_id=universe.person_ids["maria"], role="hija"
-                ),
+                MemoryPersonCreate(person_id=universe.person_ids["maria"], role="hija"),
             ],
         ),
         "summer_javi": MemoryCreate(
@@ -399,9 +398,7 @@ async def seed_natural_demo(session: AsyncSession) -> NaturalDemoUniverse:
             sensitivity_level=SensitivityLevel.low,
             source_id=universe.source_ids["old_photos"],
             people=[
-                MemoryPersonCreate(
-                    person_id=universe.person_ids["javi"], role="nieto"
-                )
+                MemoryPersonCreate(person_id=universe.person_ids["javi"], role="nieto")
             ],
         ),
         "bread": MemoryCreate(
@@ -420,9 +417,7 @@ async def seed_natural_demo(session: AsyncSession) -> NaturalDemoUniverse:
         # ``low`` threshold, even when the query matches it.
         "antonio_hospital": MemoryCreate(
             title="La despedida de Antonio",
-            narrative=(
-                "La familia recuerda la despedida de Antonio en el hospital."
-            ),
+            narrative=("La familia recuerda la despedida de Antonio en el hospital."),
             memory_status=MemoryStatus.consolidated,
             sensitivity_level=SensitivityLevel.high,
             source_id=universe.source_ids["family_records"],
@@ -446,6 +441,7 @@ async def seed_natural_demo(session: AsyncSession) -> NaturalDemoUniverse:
             start_at=now + timedelta(days=2),
             end_at=now + timedelta(days=2, hours=4),
             status=EventStatus.confirmed,
+            sensitivity_level=SensitivityLevel.low,
             source_id=universe.source_ids["family_records"],
             people=[
                 EventPersonCreate(
@@ -460,6 +456,7 @@ async def seed_natural_demo(session: AsyncSession) -> NaturalDemoUniverse:
             title="Cumpleaños de Antonio",
             start_at=now + timedelta(days=10),
             status=EventStatus.planned,
+            sensitivity_level=SensitivityLevel.low,
             source_id=universe.source_ids["family_records"],
             people=[
                 EventPersonCreate(
@@ -471,6 +468,7 @@ async def seed_natural_demo(session: AsyncSession) -> NaturalDemoUniverse:
             title="Baile del sábado",
             start_at=now - timedelta(days=5),
             status=EventStatus.completed,
+            sensitivity_level=SensitivityLevel.low,
             source_id=universe.source_ids["shared_by_carmen"],
             people=[
                 EventPersonCreate(
@@ -518,6 +516,7 @@ async def seed_natural_demo(session: AsyncSession) -> NaturalDemoUniverse:
         )
     )
     universe.profile_id = profile.id
+    await InstanceIdentityService(session).bind(universe.person_ids["carmen"])
 
     return universe
 

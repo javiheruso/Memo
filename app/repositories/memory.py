@@ -1,7 +1,7 @@
 import uuid
 
-from sqlalchemy import bindparam, select, update
-from sqlalchemy.orm import selectinload
+from sqlalchemy import bindparam, exists, select, update
+from sqlalchemy.orm import joinedload, selectinload
 
 from app.domain.enums import MemoryStatus, SensitivityLevel
 from app.models import Memory, MemoryPerson
@@ -16,9 +16,81 @@ class UnsupportedVectorSearch(ValueError):
     is ever persisted on a dialect that cannot store it."""
 
 
+def _coerce_memory_statuses(
+    values: tuple[str | MemoryStatus, ...] | list[str | MemoryStatus] | None,
+) -> tuple[MemoryStatus, ...] | None:
+    if values is None:
+        return None
+    return tuple(
+        value if isinstance(value, MemoryStatus) else MemoryStatus(value)
+        for value in values
+    )
+
+
+def _memory_visibility_clauses(
+    *,
+    memory_statuses: tuple[str | MemoryStatus, ...] | None = None,
+    sensitivity_levels: tuple[SensitivityLevel, ...] | None = None,
+    authorized_person_ids: frozenset[uuid.UUID] | None = None,
+    allowed_roles: frozenset[str] | None = None,
+) -> list | None:
+    """Build SQL predicates applied before any rank/limit.
+
+    Returning ``None`` means the filter denies every row (e.g. an explicitly
+    empty allowlist). The same predicate builder is used by the PostgreSQL
+    pgvector query and the SQLite fallback candidate query.
+    """
+    clauses: list = []
+    statuses = _coerce_memory_statuses(memory_statuses)
+    if statuses is not None:
+        if not statuses:
+            return None
+        clauses.append(Memory.memory_status.in_(statuses))
+    if sensitivity_levels is not None:
+        levels = tuple(sensitivity_levels)
+        if not levels:
+            return None
+        clauses.append(Memory.sensitivity_level.in_(levels))
+    if authorized_person_ids is not None or allowed_roles is not None:
+        clauses.append(exists().where(MemoryPerson.memory_id == Memory.id))
+        if authorized_person_ids is not None:
+            person_ids = frozenset(authorized_person_ids)
+            if not person_ids:
+                return None
+            clauses.append(
+                exists().where(
+                    MemoryPerson.memory_id == Memory.id,
+                    MemoryPerson.person_id.in_(person_ids),
+                )
+            )
+            clauses.append(
+                ~exists().where(
+                    MemoryPerson.memory_id == Memory.id,
+                    MemoryPerson.person_id.not_in(person_ids),
+                )
+            )
+        if allowed_roles is not None:
+            roles = frozenset(allowed_roles)
+            if not roles:
+                return None
+            # Direct semantic retrieval treats an unassigned (NULL) role, as
+            # produced by onboarding, as admissible metadata for an already
+            # authorized participant. Explicit roles outside the allowlist still
+            # deny the memory. B2 role-explicit relational reads use the B1
+            # reader's own SQL predicate and remain unchanged.
+            clauses.append(
+                ~exists().where(
+                    MemoryPerson.memory_id == Memory.id,
+                    MemoryPerson.role.is_not(None),
+                    MemoryPerson.role.not_in(roles),
+                )
+            )
+    return clauses
+
+
 class MemoryRepository(SQLRepository[Memory]):
     model = Memory
-    load_options = (selectinload(Memory.people),)
+    load_options = (selectinload(Memory.people), joinedload(Memory.source))
 
     @property
     def supports_vector_search(self) -> bool:
@@ -31,6 +103,9 @@ class MemoryRepository(SQLRepository[Memory]):
         *,
         limit: int = 5,
         sensitivity_levels: tuple[SensitivityLevel, ...] | None = None,
+        memory_statuses: tuple[str | MemoryStatus, ...] | None = None,
+        authorized_person_ids: frozenset[uuid.UUID] | None = None,
+        allowed_roles: frozenset[str] | None = None,
     ) -> list[tuple[Memory, float]]:
         """Nearest-neighbor memories on PostgreSQL via pgvector.
 
@@ -39,24 +114,92 @@ class MemoryRepository(SQLRepository[Memory]):
         is better, matching the cosine scoring used by the SQLite fallback.
         Memories without a stored embedding are never matched.
 
-        When ``sensitivity_levels`` is provided, the sensitivity filter is part
-        of the query so protected rows can never consume the final ``limit``.
+        When visibility filters are provided, they are part of the query before
+        the neighbour ``limit`` so protected rows can never consume final slots.
         """
         if not self.supports_vector_search:
             raise UnsupportedVectorSearch(
                 "pgvector similarity search requires a PostgreSQL dialect"
             )
+        clauses = _memory_visibility_clauses(
+            memory_statuses=memory_statuses,
+            sensitivity_levels=sensitivity_levels,
+            authorized_person_ids=authorized_person_ids,
+            allowed_roles=allowed_roles,
+        )
+        if clauses is None:
+            return []
         distance_expr = Memory.embedding.l2_distance(query_vector)
         stmt = (
             select(Memory, distance_expr.label("distance"))
-            .where(Memory.embedding.is_not(None))
+            .where(Memory.embedding.is_not(None), *clauses)
             .options(*self.load_options)
         )
-        if sensitivity_levels is not None:
-            stmt = stmt.where(Memory.sensitivity_level.in_(sensitivity_levels))
         stmt = stmt.order_by(distance_expr).limit(limit)
         rows = (await self._session.execute(stmt)).all()
         return [(memory, 1.0 / (1.0 + float(distance))) for memory, distance in rows]
+
+    async def _list_admissible(
+        self,
+        *,
+        limit: int,
+        memory_statuses: tuple[str | MemoryStatus, ...] | None = None,
+        sensitivity_levels: tuple[SensitivityLevel, ...] | None = None,
+        authorized_person_ids: frozenset[uuid.UUID] | None = None,
+        allowed_roles: frozenset[str] | None = None,
+        without_embeddings: bool = False,
+    ) -> list[Memory]:
+        clauses = _memory_visibility_clauses(
+            memory_statuses=memory_statuses,
+            sensitivity_levels=sensitivity_levels,
+            authorized_person_ids=authorized_person_ids,
+            allowed_roles=allowed_roles,
+        )
+        if clauses is None:
+            return []
+        stmt = select(Memory).where(*clauses)
+        if without_embeddings:
+            stmt = stmt.where(Memory.embedding.is_(None))
+        stmt = stmt.options(*self.load_options).order_by(Memory.id).limit(limit)
+        result = await self._session.execute(stmt)
+        return list(result.scalars())
+
+    async def list_admissible(
+        self,
+        *,
+        limit: int = 1000,
+        memory_statuses: tuple[str | MemoryStatus, ...] | None = None,
+        sensitivity_levels: tuple[SensitivityLevel, ...] | None = None,
+        authorized_person_ids: frozenset[uuid.UUID] | None = None,
+        allowed_roles: frozenset[str] | None = None,
+    ) -> list[Memory]:
+        """Memories matching SQL visibility filters before any rank limit."""
+        return await self._list_admissible(
+            limit=limit,
+            memory_statuses=memory_statuses,
+            sensitivity_levels=sensitivity_levels,
+            authorized_person_ids=authorized_person_ids,
+            allowed_roles=allowed_roles,
+        )
+
+    async def list_admissible_without_embeddings(
+        self,
+        *,
+        limit: int = 1000,
+        memory_statuses: tuple[str | MemoryStatus, ...] | None = None,
+        sensitivity_levels: tuple[SensitivityLevel, ...] | None = None,
+        authorized_person_ids: frozenset[uuid.UUID] | None = None,
+        allowed_roles: frozenset[str] | None = None,
+    ) -> list[Memory]:
+        """Admissible rows with a NULL embedding, still filtered in SQL."""
+        return await self._list_admissible(
+            limit=limit,
+            memory_statuses=memory_statuses,
+            sensitivity_levels=sensitivity_levels,
+            authorized_person_ids=authorized_person_ids,
+            allowed_roles=allowed_roles,
+            without_embeddings=True,
+        )
 
     async def create(
         self,
@@ -167,7 +310,7 @@ class MemoryRepository(SQLRepository[Memory]):
             select(Memory)
             .join(MemoryPerson, MemoryPerson.memory_id == Memory.id)
             .where(MemoryPerson.person_id == person_id)
-            .options(selectinload(Memory.people))
+            .options(*self.load_options)
             .order_by(Memory.created_at)
         )
         result = await self._session.execute(stmt)

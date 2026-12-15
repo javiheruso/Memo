@@ -21,8 +21,8 @@ from app.domain.conversation_context import (
     ConversationTurn,
     bound_conversation_history,
 )
-from app.domain.conversation_window import ConversationWindow
-from app.domain.enums import Intent
+from app.domain.conversation_window import ConversationWindow, TurnSnapshot
+from app.domain.enums import Intent, SensitivityLevel
 from app.domain.provisional_referent import (
     ProvisionalReferent,
     project_provisional_referent,
@@ -38,6 +38,7 @@ from app.llm.interpreter import (
     InterpreterHistoryTurn,
     bound_interpreter_history,
 )
+from app.llm.prompt_builder import allowed_sources
 from app.models import ConversationProfile, KnowledgeGap, Person
 from app.policies.positive_topics import (
     context_topic_grounding,
@@ -57,6 +58,7 @@ from app.policies.trust import (
     filter_sensitive_memories,
     is_answerable_fact_status,
 )
+from app.relational.retriever import AuthorizedScope
 from app.repositories.conversation import (
     ConversationAccessDenied,
     ConversationRepository,
@@ -70,6 +72,7 @@ from app.repositories.memory import MemoryRepository
 from app.repositories.person import PersonRepository
 from app.repositories.profile import ConversationProfileRepository
 from app.repositories.relationship import RelationshipRepository
+from app.repositories.source import SourceRepository
 from app.retrieval.context_builder import AnswerContext, ContextBuilder
 from app.retrieval.disambiguation import DisambiguationResolver
 from app.retrieval.entity_resolver import EntityResolver, Resolution, ResolutionKind
@@ -80,8 +83,12 @@ from app.retrieval.interpreter_verifier import (
     VerifiedInterpreterRoute,
 )
 from app.retrieval.relationship_roles import RelationshipRoleQuery
-from app.retrieval.semantic_retriever import SemanticRetriever
+from app.retrieval.semantic_retriever import (
+    SemanticRetriever,
+    SemanticSearchResult,
+)
 from app.retrieval.structured_retriever import PersonData, StructuredRetriever
+from app.services.admission import AdmissionUnavailableError, EvidenceAdmission
 from app.services.claim_ingestion import ClaimIngestionService
 
 logger = logging.getLogger(__name__)
@@ -115,9 +122,14 @@ def _with_grounded_subject(
     it is never invented, because it comes from the resolved ``AnswerContext``.
     """
     person = context.person
-    if person is None or not sources or context.intent not in (
-        Intent.person_query,
-        Intent.fact_query,
+    if (
+        person is None
+        or not sources
+        or context.intent
+        not in (
+            Intent.person_query,
+            Intent.fact_query,
+        )
     ):
         return sources
     if any(
@@ -153,22 +165,14 @@ def _turn_is_offer(text: str) -> bool:
     A question mark or a generic offer phrase is the signal; the exact topic
     words are never interpreted here.
     """
-    return (
-        "?" in text
-        or "¿" in text
-        or _OFFER_MARKERS.search(text) is not None
-    )
+    return "?" in text or "¿" in text or _OFFER_MARKERS.search(text) is not None
 
 
-def _recent_turns_touch_sensitive(
-    turns, topics: tuple[SensitiveTopic, ...]
-) -> bool:
+def _recent_turns_touch_sensitive(turns, topics: tuple[SensitiveTopic, ...]) -> bool:
     if not topics:
         return False
     return any(
-        matches_topic(turn.text, topic)
-        for turn in turns[-2:]
-        for topic in topics
+        matches_topic(turn.text, topic) for turn in turns[-2:] for topic in topics
     )
 
 
@@ -176,9 +180,7 @@ def _without_source_ids(data: PersonData, excluded: set[uuid.UUID]) -> PersonDat
     """Drop entities already presented by the previous assistant turn."""
     return replace(
         data,
-        relationships=[
-            item for item in data.relationships if item.id not in excluded
-        ],
+        relationships=[item for item in data.relationships if item.id not in excluded],
         facts=[item for item in data.facts if item.id not in excluded],
         memories=[item for item in data.memories if item.id not in excluded],
         events=[item for item in data.events if item.id not in excluded],
@@ -243,15 +245,16 @@ _INGEST_INTENTS = {Intent.general_chat, Intent.unknown}
 _NO_STORED_CONTINUATION_REPLY = (
     "No tengo nada guardado sobre eso todavía. No quiero inventar detalles."
 )
+UNAVAILABLE_RESPONSE_TEXT = "No tengo información sobre eso."
+_UNAVAILABLE_RESPONSE_TEXT = UNAVAILABLE_RESPONSE_TEXT
+
 
 # A provisional, user-introduced referent can share a surface name with a
 # registered person. When that happens, an explicit lookup must not silently
 # select the registered person; the service asks one concise identity question
 # instead, without retrieving, citing or opening a knowledge gap.
 def _provisional_identity_clarification(referent: ProvisionalReferent) -> str:
-    description = (
-        f", tu {referent.description}" if referent.description else ""
-    )
+    description = f", tu {referent.description}" if referent.description else ""
     # For a name, repeat it so the two possible identities are explicit. For an
     # expression-only surface ("mi vecina") that would read awkwardly, so ask
     # about "esa persona" instead.
@@ -269,6 +272,87 @@ def _provisional_identity_clarification(referent: ProvisionalReferent) -> str:
         f"{referent.surface}{description}. ¿Te refieres a esa "
         f"{referent.surface} o a otra persona?"
     )
+
+
+class _StoredSourceAuthorizer:
+    """Revalidates persisted response sources against one fresh admission."""
+
+    def __init__(self, session: AsyncSession, admission: EvidenceAdmission | None):
+        self._admission = admission
+        self._people = PersonRepository(session)
+        self._relationships = RelationshipRepository(session)
+        self._facts = FactRepository(session)
+        self._memory_repo = MemoryRepository(session)
+        self._events = EventRepository(session)
+        self._media = MediaRepository(session)
+        self._sources = SourceRepository(session)
+
+    async def source_authorized(self, source) -> bool:
+        if self._admission is None:
+            return True
+        entity_type = source.entity_type
+        entity_id = source.entity_id
+        if not isinstance(entity_id, uuid.UUID):
+            return False
+        if entity_type == "person":
+            person = await self._people.get(entity_id)
+            return self._admission.person_authorized(
+                person.id if person is not None else None
+            )
+        if entity_type == "relationship":
+            relationship = await self._relationships.get(entity_id)
+            return self._admission.admit_relationship(relationship)
+        if entity_type == "fact":
+            fact = await self._facts.get(entity_id)
+            return self._admission.admit_fact(fact)
+        if entity_type == "memory":
+            memory = await self._memory_repo.get(entity_id)
+            return self._admission.admit_memory(memory)
+        if entity_type == "event":
+            event = await self._events.get(entity_id)
+            return self._admission.admit_event(event)
+        if entity_type == "media":
+            media = await self._media.get(entity_id)
+            if media is None:
+                return False
+            if self._admission.admit_media(media):
+                return True
+            if list(getattr(media, "people", ()) or ()):
+                return False
+            subject_id = self._admission.subject_person_id
+            if subject_id is None:
+                return False
+            subject = await self._people.get(subject_id)
+            if subject is None:
+                return False
+            return self._admission.admit_media(
+                media,
+                subject_person_id=subject_id,
+                primary_media_id=subject.primary_media_id,
+            )
+        if entity_type == "source":
+            stored_source = await self._sources.get(entity_id)
+            return self._admission.admit_source_record(stored_source)
+        return False
+
+
+async def stored_sources_authorized(
+    session: AsyncSession,
+    admission: EvidenceAdmission | None,
+    sources,
+) -> bool:
+    """Return True only when every persisted response source still authorizes."""
+    if admission is None:
+        return True
+    authorizer = _StoredSourceAuthorizer(session, admission)
+    cache: dict[tuple[str, uuid.UUID], bool] = {}
+    for source in sources:
+        key = (source.entity_type, source.entity_id)
+        if key not in cache:
+            cache[key] = await authorizer.source_authorized(source)
+        if not cache[key]:
+            return False
+    return True
 
 
 @dataclass(frozen=True)
@@ -318,21 +402,42 @@ class ConversationService:
         claim_grouper: ClaimGrouper | None = None,
         claim_contradiction_detector: ContradictionDetector | None = None,
         interpreter: Interpreter | None = None,
+        authorized_scope: AuthorizedScope | None = None,
+        authorized_subject_id: uuid.UUID | None = None,
+        authorized_profile_id: uuid.UUID | None = None,
     ) -> None:
         self._session = session
+        self._admission: EvidenceAdmission | None = None
+        if authorized_scope is not None:
+            try:
+                self._admission = EvidenceAdmission(
+                    authorized_scope,
+                    subject_person_id=authorized_subject_id,
+                    profile_id=authorized_profile_id,
+                )
+            except AdmissionUnavailableError:
+                raise
+            except Exception as exc:
+                raise AdmissionUnavailableError(
+                    "Protected admission could not be constructed"
+                ) from exc
         self._router = IntentRouter()
         self._people = PersonRepository(session)
         self._resolver = EntityResolver(self._people)
         self._memory_repo = MemoryRepository(session)
         self._facts = FactRepository(session)
         self._relationships = RelationshipRepository(session)
+        self._events = EventRepository(session)
+        self._media = MediaRepository(session)
+        self._sources = SourceRepository(session)
+        self._source_authorizer = _StoredSourceAuthorizer(session, self._admission)
         self._structured_retriever = StructuredRetriever(
             person_repo=self._people,
             relationship_repo=self._relationships,
             fact_repo=self._facts,
             memory_repo=self._memory_repo,
-            event_repo=EventRepository(session),
-            media_repo=MediaRepository(session),
+            event_repo=self._events,
+            media_repo=self._media,
         )
         self._semantic_retriever = SemanticRetriever(
             embedder=embedder,
@@ -374,6 +479,18 @@ class ConversationService:
             await self._conversations.rollback_turn()
             raise
 
+    async def validate_profile_authorization(self) -> None:
+        """Fail closed before side-effectful work (such as STT) when unauthorized."""
+        await self._require_authorized_profile()
+
+    async def _require_authorized_profile(self) -> ConversationProfile | None:
+        profile = await self._profiles.get_active()
+        if self._admission is not None and not self._admission.admit_profile(profile):
+            raise AdmissionUnavailableError(
+                "Protected conversation profile is unavailable"
+            )
+        return profile
+
     async def handle_user_message(
         self,
         text: str,
@@ -383,7 +500,7 @@ class ConversationService:
     ) -> ChatResult:
         route = self._router.route(text)
         lookup_requested = self._router.is_personal_lookup_request(text)
-        profile = await self._profiles.get_active()
+        profile = await self._require_authorized_profile()
         sensitive_topics = _topics_from_profile(profile)
         sensitive_evaluation = evaluate(text, sensitive_topics)
         positive_topics = (
@@ -394,6 +511,8 @@ class ConversationService:
         # the optional interpreter network call outside the turn transaction,
         # and every later continuity decision derives from this same snapshot.
         window = await self._load_turn_window(conversation_id, owner_session_id)
+        if self._admission is not None and window is not None:
+            window = await self._revalidate_window(window)
         responder_history = self._responder_history(window, sensitive_topics)
         provisional_referent = self._project_provisional_referent(
             window, text, sensitive_topics
@@ -419,6 +538,11 @@ class ConversationService:
                 lookup_requested or self._router.is_candidate_selection(text)
             ):
                 person = await self._disambiguation.resolve(text, pending)
+                if person is not None and (
+                    self._admission is not None
+                    and not self._admission.person_authorized(person.id)
+                ):
+                    person = None
                 if person is not None:
                     return await self._disambiguation_turn(
                         conversation.id,
@@ -457,7 +581,7 @@ class ConversationService:
                 if follow_up_route is not None:
                     subject_id = window.last_fact_subject()
                     if subject_id is not None:
-                        subject = await self._people.get(subject_id)
+                        subject = await self._authorized_person(subject_id)
                         if subject is not None:
                             follow_up_resolution = Resolution.from_people(
                                 subject.display_name, [subject]
@@ -473,7 +597,7 @@ class ConversationService:
                     if possessive_route is not None:
                         subject_id = window.last_resolved_person()
                         if subject_id is not None:
-                            subject = await self._people.get(subject_id)
+                            subject = await self._authorized_person(subject_id)
                             if subject is not None:
                                 follow_up_resolution = Resolution.from_people(
                                     subject.display_name, [subject]
@@ -489,7 +613,7 @@ class ConversationService:
                         if pronoun_route is not None:
                             subject_id = window.last_resolved_person()
                             if subject_id is not None:
-                                subject = await self._people.get(subject_id)
+                                subject = await self._authorized_person(subject_id)
                                 if subject is not None:
                                     follow_up_resolution = Resolution.from_people(
                                         subject.display_name, [subject]
@@ -506,10 +630,14 @@ class ConversationService:
                 and lookup_requested
                 and route.intent in (Intent.general_chat, Intent.unknown)
             ):
-                route = interpreter_route.route
-                follow_up_resolution = interpreter_route.resolution
-                follow_up_topic = interpreter_route.route.follow_up_topic
-                interpreter_applied = True
+                admitted_interpreter_resolution = self._admit_resolution(
+                    interpreter_route.resolution
+                )
+                if admitted_interpreter_resolution.kind is not ResolutionKind.not_found:
+                    route = interpreter_route.route
+                    follow_up_resolution = admitted_interpreter_resolution
+                    follow_up_topic = interpreter_route.route.follow_up_topic
+                    interpreter_applied = True
 
             # A provisional referent that shares its surface with a registered
             # person makes an explicit lookup genuinely ambiguous. Ask one
@@ -539,7 +667,7 @@ class ConversationService:
                     route.relationship_role, window
                 )
             elif route.intent == Intent.memory_query:
-                semantic = await self._semantic_retriever.search(text)
+                semantic = await self._search_semantic_memories(text)
                 context = self._context_builder.build_from_semantic_memories(
                     semantic, term=route.term
                 )
@@ -557,6 +685,7 @@ class ConversationService:
                     resolution = follow_up_resolution or await self._resolver.resolve(
                         route.term
                     )
+                    resolution = self._admit_resolution(resolution)
                     if (
                         follow_up_resolution is None
                         and resolution.kind == ResolutionKind.not_found
@@ -578,7 +707,7 @@ class ConversationService:
                             data = await self._structured_retriever.retrieve(
                                 resolution.person.id
                             )
-                        context = self._context_builder.build_from_person_data(
+                        context = self._build_person_context(
                             data, resolution, intent=route.intent
                         )
                     else:
@@ -601,9 +730,7 @@ class ConversationService:
             ):
                 # Conversation-only hint. It is not an AnswerContext item and
                 # never reaches allowed_sources or response_sources.
-                context = replace(
-                    context, provisional_referent=provisional_referent
-                )
+                context = replace(context, provisional_referent=provisional_referent)
             if continuation is not None and continuation.no_stored_data:
                 # Fail closed: a generative responder must never be able to
                 # turn a baseless offer into a repeated offer/acceptance loop.
@@ -626,6 +753,8 @@ class ConversationService:
             answer = replace(
                 answer, sources=_with_grounded_subject(context, answer.sources)
             )
+            if self._admission is not None:
+                answer = self._validate_response_sources(answer, context)
 
             user_message = await self._conversations.add_message(
                 conversation.id,
@@ -706,9 +835,8 @@ class ConversationService:
         offer_turn = window.latest_assistant_turn
         if offer_turn is None:
             return None
-        memory_continuation = (
-            offer_turn.intent == Intent.memory_query.value
-            and bool(offer_turn.sources)
+        memory_continuation = offer_turn.intent == Intent.memory_query.value and bool(
+            offer_turn.sources
         )
         if not (_turn_is_offer(offer_turn.text) or memory_continuation):
             return None
@@ -724,9 +852,7 @@ class ConversationService:
         excluded = {source.entity_id for source in sources}
 
         memory_ids = [
-            source.entity_id
-            for source in sources
-            if source.entity_type == "memory"
+            source.entity_id for source in sources if source.entity_type == "memory"
         ]
         if memory_ids:
             memories = []
@@ -734,6 +860,11 @@ class ConversationService:
             for memory_id in memory_ids:
                 memory = await self._memory_repo.get(memory_id)
                 if memory is None:
+                    continue
+                if self._admission is not None and not self._admission.admit_memory(
+                    memory
+                ):
+                    filtered += 1
                     continue
                 safe, blocked = filter_sensitive_memories([memory])
                 filtered += len(blocked)
@@ -747,9 +878,7 @@ class ConversationService:
                 )
 
         fact_ids = [
-            source.entity_id
-            for source in sources
-            if source.entity_type == "fact"
+            source.entity_id for source in sources if source.entity_type == "fact"
         ]
         if fact_ids:
             facts = [
@@ -757,14 +886,13 @@ class ConversationService:
                 for fact_id in fact_ids
                 if (fact := await self._facts.get(fact_id)) is not None
                 and is_answerable_fact_status(fact.status)
+                and (self._admission is None or self._admission.admit_fact(fact))
             ]
             if facts:
-                subject = await self._people.get(facts[0].subject_person_id)
+                subject = await self._authorized_person(facts[0].subject_person_id)
                 if subject is not None:
-                    resolution = Resolution.from_people(
-                        subject.display_name, [subject]
-                    )
-                    context = self._context_builder.build_from_person_data(
+                    resolution = Resolution.from_people(subject.display_name, [subject])
+                    context = self._build_person_context(
                         PersonData(
                             person=subject,
                             relationships=[],
@@ -789,20 +917,27 @@ class ConversationService:
         person_ids = [
             source.entity_id
             for source in sources
-            if source.entity_type == "person"
-            and source.usage_type == "subject"
-        ] or [
-            source.entity_id
-            for source in sources
-            if source.entity_type == "person"
-        ]
+            if source.entity_type == "person" and source.usage_type == "subject"
+        ] or [source.entity_id for source in sources if source.entity_type == "person"]
         if person_ids:
-            person = await self._people.get(person_ids[0])
+            person = await self._authorized_person(person_ids[0])
             if person is not None:
                 data = await self._structured_retriever.retrieve(person.id)
-                data = _without_source_ids(data, excluded)
-                safe_memories, _ = filter_sensitive_memories(data.memories)
-                data = replace(data, memories=safe_memories)
+                if self._admission is not None:
+                    admitted_data = self._admission.admit_person_data(data)
+                    data = admitted_data or PersonData(
+                        person=person,
+                        relationships=[],
+                        facts=[],
+                        memories=[],
+                        events=[],
+                        media=[],
+                    )
+                    data = _without_source_ids(data, excluded)
+                else:
+                    data = _without_source_ids(data, excluded)
+                    safe_memories, _ = filter_sensitive_memories(data.memories)
+                    data = replace(data, memories=safe_memories)
                 if (
                     data.relationships
                     or data.facts
@@ -810,9 +945,7 @@ class ConversationService:
                     or data.events
                     or data.media
                 ):
-                    resolution = Resolution.from_people(
-                        person.display_name, [person]
-                    )
+                    resolution = Resolution.from_people(person.display_name, [person])
                     return _Continuation(
                         route=RouteResult(
                             intent=Intent.person_query,
@@ -883,10 +1016,9 @@ class ConversationService:
         return project_provisional_referent(
             window,
             current_message=text,
-            is_sensitive=lambda value: evaluate(
-                value, sensitive_topics
-            ).requested
-            is not None,
+            is_sensitive=lambda value: (
+                evaluate(value, sensitive_topics).requested is not None
+            ),
             ambiguity_pending=bool(
                 window is not None and window.pending_person_candidates()
             ),
@@ -917,7 +1049,7 @@ class ConversationService:
             return None
         if not surfaces_match(route.term, referent.surface):
             return None
-        resolution = await self._resolver.resolve(route.term)
+        resolution = self._admit_resolution(await self._resolver.resolve(route.term))
         if resolution.kind != ResolutionKind.resolved or resolution.person is None:
             return None
         if (
@@ -976,13 +1108,19 @@ class ConversationService:
                 None, role_query.role, []
             )
 
-        active_person = await self._people.get(active_person_id)
+        active_person = await self._authorized_person(active_person_id)
         if active_person is None:
             return self._context_builder.build_from_relationship_query(
                 None, role_query.role, []
             )
 
         relationships = await self._relationships.for_person(active_person.id)
+        if self._admission is not None:
+            relationships = [
+                relationship
+                for relationship in relationships
+                if self._admission.admit_relationship(relationship)
+            ]
         matching = [
             relationship
             for relationship in relationships
@@ -1158,7 +1296,7 @@ class ConversationService:
         )
         resolution = Resolution.from_people(person.display_name, [person])
         data = await self._structured_retriever.retrieve(person.id)
-        context = self._context_builder.build_from_person_data(
+        context = self._build_person_context(
             data, resolution, intent=Intent.person_query
         )
         context = apply_to_context(
@@ -1175,6 +1313,8 @@ class ConversationService:
         answer = replace(
             answer, sources=_with_grounded_subject(context, answer.sources)
         )
+        if self._admission is not None:
+            answer = self._validate_response_sources(answer, context)
         assistant_message = await self._conversations.add_message(
             conversation_id,
             speaker="assistant",
@@ -1215,6 +1355,8 @@ class ConversationService:
         answer = await self._responder.respond(
             context, message=message, history=history, style=style
         )
+        if self._admission is not None:
+            answer = self._validate_response_sources(answer, context)
         if answer_leaks_blocked_topic(answer.text, sensitive_evaluation):
             logger.warning(
                 "responder output in conversation %s mentioned a blocked "
@@ -1242,6 +1384,128 @@ class ConversationService:
             return Response(text=SPONTANEOUS_SUPPRESSION_REPLY)
         return answer
 
+    def _admit_resolution(self, resolution: Resolution) -> Resolution:
+        if self._admission is None:
+            return resolution
+        return self._admission.admit_resolution(resolution)
+
+    async def _authorized_person(self, person_id: uuid.UUID) -> Person | None:
+        person = await self._people.get(person_id)
+        if person is None:
+            return None
+        if self._admission is not None and not self._admission.person_authorized(
+            person.id
+        ):
+            return None
+        return person
+
+    def _safe_unavailable_context(
+        self, intent: Intent, term: str | None = None
+    ) -> AnswerContext:
+        return AnswerContext(
+            intent=intent,
+            term=term,
+            resolution=ResolutionKind.not_found,
+            policies=["authorization_unavailable: no stored data surfaced"],
+        )
+
+    def _build_person_context(
+        self,
+        data: PersonData,
+        resolution: Resolution,
+        *,
+        intent: Intent,
+    ) -> AnswerContext:
+        if self._admission is not None:
+            admitted = self._admission.admit_person_data(data)
+            if admitted is None:
+                return self._safe_unavailable_context(intent, resolution.term)
+            data = admitted
+        return self._context_builder.build_from_person_data(
+            data, resolution, intent=intent
+        )
+
+    async def _search_semantic_memories(self, text: str) -> SemanticSearchResult:
+        if self._admission is None:
+            return await self._semantic_retriever.search(text)
+        memory_filter = self._admission.memory_filter()
+        result = await self._semantic_retriever.search(
+            text,
+            max_level=SensitivityLevel.low,
+            memory_statuses=tuple(memory_filter.memory_statuses),
+            authorized_person_ids=memory_filter.authorized_person_ids,
+            allowed_roles=memory_filter.allowed_roles,
+        )
+        safe_hits = [
+            hit for hit in result.hits if self._admission.admit_memory(hit.memory)
+        ]
+        return SemanticSearchResult(
+            hits=safe_hits,
+            filtered_count=result.filtered_count + (len(result.hits) - len(safe_hits)),
+        )
+
+    def _validate_response_sources(
+        self, answer: Response, context: AnswerContext
+    ) -> Response:
+        allowed = allowed_sources(context)
+        unauthorized = [
+            source
+            for source in answer.sources
+            if (source.entity_type, str(source.entity_id)) not in allowed
+        ]
+        if unauthorized:
+            logger.warning(
+                "responder returned %d unauthorized source(s); replacing with "
+                "a safe unavailable reply",
+                len(unauthorized),
+            )
+            return Response(text=_UNAVAILABLE_RESPONSE_TEXT)
+        normalized = [
+            ResponseSourceRef(
+                entity_type=source.entity_type,
+                entity_id=source.entity_id,
+                usage_type=allowed[(source.entity_type, str(source.entity_id))],
+            )
+            for source in answer.sources
+        ]
+        return replace(answer, sources=normalized)
+
+    async def _source_authorized(self, source) -> bool:
+        return await self._source_authorizer.source_authorized(source)
+
+    async def _turn_sources_authorized(
+        self,
+        sources,
+        cache: dict[tuple[str, uuid.UUID], bool],
+    ) -> bool:
+        for source in sources:
+            key = (source.entity_type, source.entity_id)
+            if key not in cache:
+                cache[key] = await self._source_authorized(source)
+            if not cache[key]:
+                return False
+        return True
+
+    async def _revalidate_window(
+        self, window: ConversationWindow
+    ) -> ConversationWindow:
+        if self._admission is None:
+            return window
+        cache: dict[tuple[str, uuid.UUID], bool] = {}
+        kept: list[TurnSnapshot] = []
+        for turn in window.turns:
+            if turn.speaker == "assistant" and not await self._turn_sources_authorized(
+                turn.sources, cache
+            ):
+                if kept and kept[-1].speaker == "user":
+                    kept.pop()
+                continue
+            kept.append(turn)
+        return ConversationWindow(
+            conversation_id=window.conversation_id,
+            turns=tuple(kept),
+        )
+
     async def _ingest_claims(
         self, text: str, conversation_id: uuid.UUID, message_id: uuid.UUID
     ) -> None:
@@ -1261,7 +1525,7 @@ class ConversationService:
                     conversation_id=conversation_id,
                     message_id=message_id,
                 )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - claim ingestion must fail safe
             # Keep the session usable for later work even when the independent
             # claim unit fails; rows committed before the failure stay durable.
             try:

@@ -118,15 +118,21 @@ This policy only governs onboarding materialization; it does not change the
 global embedder configuration, provider wiring, admin memory creation or
 embedding backfill.
 
-## Participant role limitation (`role=None` and B2)
+## Participant role limitation (`role=None`, S3.3 direct retrieval and B2)
 
 Onboarding materializes `MemoryPerson` rows without assigning a participant
 role, so those rows keep `role=None`. No automatic role inference or
-assignment was added. Under the current productive S3.2 scope,
+assignment was added. The later S3.3 direct protected retrieval admission and
+semantic SQL admit these unassigned (`NULL`) roles for authorized participants
+when the memory otherwise satisfies the direct contract (reviewed
+`consolidated`/`recurring`, low sensitivity, valid provenance); explicit
+unknown roles remain blocked. Under the current productive S3.2 scope,
 `AUTHORIZED_SCOPE_ROLES` is a closed allowlist of known canonical role values
-and does not include `None`; B2 participant hops therefore block onboarding
-memory participants lacking a role with `role_not_authorized`. B2 and the
-productive scope are intentionally unchanged in S4.3. This limitation is
+and does not include `None`; B2 role-explicit participant hops are intentionally
+unchanged and still deny onboarding memory participants lacking a role (the B1
+reader's role SQL filter excludes `NULL` before classification, and the B2
+classifier rejects any role outside the allowlist). B2 and the productive scope
+were intentionally unchanged in S4.3 and remain unchanged. This limitation is
 documented to be evaluated during B3.
 
 ## Transactional instance binding
@@ -155,11 +161,12 @@ unchanged and GET preview requests are safe.
 
 ## Boundaries and non-goals
 
-Out of scope and unchanged: S3.3, B2/retrieval, chat, voice, enforcement, RBAC,
+Out of scope and unchanged in this S4.3 slice (the later S3.3 direct admission
+change is described above): S3.3, B2/retrieval, chat, voice, enforcement, RBAC,
 multi-tenancy, events/media onboarding, new tables, migrations, dependencies,
 `.env`, `recursos/`, Docker, commits and pushes. No global embeddings provider,
 configuration or infrastructure was changed; no conversation/retrieval path
-consumes the new onboarding fields; no participant role was assigned
+consumes the new onboarding fields in S4.3; no participant role was assigned
 automatically; no automatic promotion, classification scoring or embedding
 backfill behavior was added.
 
@@ -184,6 +191,6 @@ env -u MEMO_TEST_DATABASE_URL MEMO_ADMIN_PASSWORD= MEMO_CHAT_SESSION_SECRET= \
 - [x] Read-only derived preview (API and UI) without score, including binding and embedding outcome.
 - [x] Materialization preserves status, provenance and sensitivity; skips embeddings for pending/restricted memories.
 - [x] Embedding policy allows only the confirmed non-external deterministic implementation; every `openai_compatible` URL, unknown/ambiguous/disabled provider is persisted without embedding and without blocking activation.
-- [x] Participant `role=None` and its current B2 productive-scope limitation are documented without assigning roles or changing B2.
+- [x] Participant `role=None` is documented without assigning roles or changing B2; later S3.3 direct retrieval admits these participants while B2 role-explicit hops still deny them.
 - [x] Activation transactionally binds an unbound instance identity and rejects existing/incompatible/race losers with rollback.
 - [x] Admin UI forms and CSRF coverage extended; documentation and focused tests added.

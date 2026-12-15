@@ -2,7 +2,7 @@ import uuid
 from datetime import UTC, datetime
 
 from sqlalchemy import select
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import joinedload, selectinload
 
 from app.domain.enums import EventStatus, SensitivityLevel
 from app.models import Event, EventPerson
@@ -12,7 +12,10 @@ from app.schemas.event import EventCreate
 
 class EventRepository(SQLRepository[Event]):
     model = Event
-    load_options = (selectinload(Event.people).selectinload(EventPerson.person),)
+    load_options = (
+        selectinload(Event.people).selectinload(EventPerson.person),
+        joinedload(Event.source),
+    )
 
     async def create(self, data: EventCreate) -> Event:
         return await self._create(

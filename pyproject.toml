@@ -40,4 +40,5 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "session"
 markers = [
     "postgres: requires MEMO_TEST_DATABASE_URL pointing at a running PostgreSQL server",
+    "protected_chat: uses the protected S3.3 chat flow instead of development lab legacy",
 ]

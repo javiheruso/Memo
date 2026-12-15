@@ -27,6 +27,11 @@ class Settings(BaseSettings):
     # rotation until they naturally expire or are dropped by the client.
     chat_session_key_id: str = "v1"
     chat_session_previous_keys: dict[str, str] = Field(default_factory=dict)
+    # Explicit server-side laboratory legacy flow selector. The product path is
+    # always the protected, scope-bound conversation flow. This switch exists
+    # only for historical lab/comparison runs in development and is refused
+    # outside development.
+    chat_legacy_lab: bool = False
     auto_migrate: bool = False
     database_url: str = "postgresql+psycopg://memo:memo@localhost:5432/memo"
     test_database_url: str | None = None
@@ -147,6 +152,16 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "MEMO_CHAT_SESSION_PREVIOUS_KEYS key ids must not contain '.'"
                 )
+        return self
+
+    @model_validator(mode="after")
+    def _validate_chat_legacy_lab(self) -> "Settings":
+        """Legacy chat flow is laboratory-only and development-only."""
+        if self.chat_legacy_lab and self.environment.strip().lower() != "development":
+            raise ValueError(
+                "MEMO_CHAT_LEGACY_LAB is only allowed when MEMO_ENVIRONMENT is "
+                "'development'"
+            )
         return self
 
     @field_validator("database_url", "test_database_url")

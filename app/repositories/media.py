@@ -1,7 +1,7 @@
 import uuid
 
 from sqlalchemy import select
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import joinedload, selectinload
 
 from app.domain.enums import MediaType, SensitivityLevel
 from app.models import Media, MediaPerson
@@ -11,7 +11,7 @@ from app.schemas.media import MediaCreate
 
 class MediaRepository(SQLRepository[Media]):
     model = Media
-    load_options = (selectinload(Media.people),)
+    load_options = (selectinload(Media.people), joinedload(Media.source))
 
     async def create(self, data: MediaCreate) -> Media:
         media_type = (
