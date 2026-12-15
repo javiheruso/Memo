@@ -125,6 +125,13 @@ class AnswerContext:
     # not an entity item: it has no id, never appears in ``allowed_sources`` and
     # can never become a fact, relationship, memory, claim, source or gap.
     provisional_referent: ProvisionalReferent | None = None
+    # B3.1 relational context extensions. ``related_people`` are additional
+    # stored people the answer truthfully references (the related target for
+    # ``relation_person`` or the anchor for ``related_fact``). They are allowed
+    # as ``person.related`` sources, never as the subject.
+    related_people: list[PersonCandidate] = field(default_factory=list)
+    relational_pattern: str | None = None
+    relation_label: str | None = None
     now: datetime = field(default_factory=lambda: datetime.now(UTC))
 
 

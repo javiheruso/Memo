@@ -1,7 +1,8 @@
 # S3.3 — Authorized admission and protected conversational continuity
 
 Status: implemented in the protected chat, web-chat and voice boundaries.
-B2 relational expansion is not integrated into `ConversationService`.
+B2 relational expansion was later integrated by B3.1 in the protected
+`ConversationService` only (see `docs/relational-integration-b3.1.md`).
 B0/B1/B2 datasets and acceptance criteria are unchanged.
 
 ## Goals and non-goals

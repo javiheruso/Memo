@@ -187,6 +187,12 @@ class DeterministicResponder(Responder):
     ) -> Response:
         if context.sensitive_topic_requested is not None:
             return self._sensitive_topic_response(context, message=message)
+        if context.relational_pattern == "relation_person":
+            return self._respond_relational_relation_person(context)
+        if context.relational_pattern == "memory_participant_activity":
+            return self._respond_relational_memory_participant(context)
+        if context.relational_pattern == "related_fact" and not context.facts:
+            return Response(text="No tengo guardado ningún dato sobre eso.")
         if context.intent == Intent.general_chat:
             return self._respond_general_chat(
                 message=message, history=history, style=style
@@ -204,6 +210,142 @@ class DeterministicResponder(Responder):
         if context.intent != Intent.person_query:
             return Response(text=_UNKNOWN_REPLY)
         return self._respond_person_query(context)
+
+    @staticmethod
+    def _respond_relational_relation_person(context: AnswerContext) -> Response:
+        """Answer a typed `relation_person` question from admitted evidence.
+
+        The subject is the anchor person and every related target comes from
+        the admitted relationship rows. Verified relations are stated as facts;
+        probable relations are explicitly uncertain; several targets are listed
+        without picking one.
+        """
+        verified = [
+            item
+            for item in context.verified_relations
+            if is_answerable_relationship_status(item.status)
+        ]
+        probable = [
+            item
+            for item in context.probable_relations
+            if is_answerable_relationship_status(item.status)
+        ]
+        items = [*verified, *probable]
+        if not items:
+            return Response(text="No tengo guardado ese dato.")
+        verified_names = list(dict.fromkeys(i.other_display_name for i in verified))
+        probable_names = list(dict.fromkeys(i.other_display_name for i in probable))
+        sources: list[ResponseSourceRef] = []
+        seen: set[tuple[str, object, str | None]] = set()
+
+        def add(entity_type: str, entity_id, usage_type: str) -> None:
+            if entity_id is None:
+                return
+            key = (entity_type, entity_id, usage_type)
+            if key in seen:
+                return
+            seen.add(key)
+            sources.append(ResponseSourceRef(entity_type, entity_id, usage_type))
+
+        if context.person is not None:
+            add("person", context.person.id, "subject")
+        for person in context.related_people:
+            add("person", person.id, "related")
+        for item in items:
+            add("person", item.related_person_id, "related")
+            add("relationship", item.entity_id, item.epistemic.value)
+            add("source", item.source_id, "provenance")
+
+        anchor = (
+            context.person.display_name if context.person is not None else "esa persona"
+        )
+        role_label = context.relation_label or "relacionado con"
+        if verified and probable:
+            verified_list = ", ".join(verified_names)
+            probable_list = ", ".join(probable_names)
+            verified_verb = "es" if len(verified_names) == 1 else "son"
+            probable_verb = "es" if len(probable_names) == 1 else "son"
+            verified_suffix = _source_suffix(verified[0].source_type)
+            probable_suffix = _source_suffix(probable[0].source_type)
+            text = (
+                f"Tengo como confirmado que {verified_list} {verified_verb} "
+                f"{role_label} de {anchor}{verified_suffix}. También tengo "
+                f"como probable, sin confirmar, que {probable_list} "
+                f"{probable_verb} {role_label} de {anchor}{probable_suffix}."
+            )
+            return Response(text=text, sources=sources)
+        if len(verified_names) > 1:
+            listed = ", ".join(verified_names)
+            return Response(
+                text=(
+                    f"He encontrado varias personas relacionadas con {anchor} "
+                    f"({role_label}): {listed}. No sé cuál es."
+                ),
+                sources=sources,
+            )
+        if len(probable_names) > 1:
+            listed = ", ".join(probable_names)
+            return Response(
+                text=(
+                    f"Creo que {listed} son {role_label} de {anchor}, "
+                    f"pero no están confirmados. No sé cuál es."
+                ),
+                sources=sources,
+            )
+        item = items[0]
+        target = item.other_display_name
+        suffix = _source_suffix(item.source_type)
+        if verified:
+            text = f"{target} es {role_label} de {anchor}{suffix}."
+        else:
+            text = (
+                f"Creo que {target} es {role_label} de {anchor}, "
+                f"pero no está confirmado{suffix}."
+            )
+        return Response(text=text, sources=sources)
+
+    @staticmethod
+    def _respond_relational_memory_participant(context: AnswerContext) -> Response:
+        """Answer a bounded memory-participant activity question.
+
+        The answer is explicitly a stored memory, never a verified fact. It
+        names only the admitted related participants and quotes the already
+        admitted backing memory narratives.
+        """
+        if not context.memories or not context.related_people:
+            return Response(text="No tengo guardado ese recuerdo todavía.")
+        names: list[str] = []
+        for person in context.related_people:
+            if person.display_name not in names:
+                names.append(person.display_name)
+        anchor = context.person.display_name if context.person is not None else None
+        narratives = " ".join(f"'{item.narrative}'" for item in context.memories)
+        if anchor:
+            text = (
+                f"En un recuerdo guardado aparecen {', '.join(names)} con "
+                f"{anchor}: {narratives}"
+            )
+        else:
+            text = f"En un recuerdo guardado aparecen {', '.join(names)}: {narratives}"
+        sources: list[ResponseSourceRef] = []
+        seen: set[tuple[str, object, str | None]] = set()
+
+        def add(entity_type: str, entity_id, usage_type: str) -> None:
+            if entity_id is None:
+                return
+            key = (entity_type, entity_id, usage_type)
+            if key in seen:
+                return
+            seen.add(key)
+            sources.append(ResponseSourceRef(entity_type, entity_id, usage_type))
+
+        if context.person is not None:
+            add("person", context.person.id, "subject")
+        for person in context.related_people:
+            add("person", person.id, "related")
+        for item in context.memories:
+            add("memory", item.entity_id, item.epistemic.value)
+        return Response(text=text, sources=sources)
 
     @staticmethod
     def _respond_general_chat(
@@ -588,17 +730,30 @@ class DeterministicResponder(Responder):
 
     @staticmethod
     def _fact_query_sources(context: AnswerContext, facts) -> list[ResponseSourceRef]:
-        sources = [ResponseSourceRef("person", context.person.id, "subject")]
-        seen_sources: set = set()
+        sources: list[ResponseSourceRef] = []
+        seen: set[tuple[str, object, str | None]] = set()
+
+        def add(entity_type: str, entity_id, usage_type: str) -> None:
+            if entity_id is None:
+                return
+            key = (entity_type, entity_id, usage_type)
+            if key in seen:
+                return
+            seen.add(key)
+            sources.append(ResponseSourceRef(entity_type, entity_id, usage_type))
+
+        if context.person is not None:
+            add("person", context.person.id, "subject")
+        for person in context.related_people:
+            add("person", person.id, "related")
         for item in facts:
-            sources.append(
-                ResponseSourceRef("fact", item.entity_id, item.epistemic.value)
-            )
-            if item.source_id is not None and item.source_id not in seen_sources:
-                seen_sources.add(item.source_id)
-                sources.append(
-                    ResponseSourceRef("source", item.source_id, "provenance")
-                )
+            add("fact", item.entity_id, item.epistemic.value)
+            add("source", item.source_id, "provenance")
+        if context.relational_pattern == "related_fact":
+            for item in (*context.verified_relations, *context.probable_relations):
+                add("person", item.related_person_id, "related")
+                add("relationship", item.entity_id, item.epistemic.value)
+                add("source", item.source_id, "provenance")
         return sources
 
     @staticmethod
@@ -691,6 +846,8 @@ class DeterministicResponder(Responder):
         )
 
     def _respond_memory_query(self, context: AnswerContext) -> Response:
+        if context.resolution == ResolutionKind.ambiguous and context.candidates:
+            return self._ambiguous_response(context)
         if not context.memories:
             return Response(text="No tengo guardado ese recuerdo todavía.")
         lines = " ".join(

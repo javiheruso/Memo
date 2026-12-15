@@ -70,6 +70,7 @@ def has_stored_data(context: AnswerContext) -> bool:
     return bool(
         context.person
         or context.candidates
+        or context.related_people
         or context.verified_relations
         or context.probable_relations
         or context.facts
@@ -155,21 +156,113 @@ def build_prompt(
         )
         lines.append(f"- Candidate people: {names}")
 
+    if context.related_people:
+        related = ", ".join(
+            f"{person.display_name} (id {person.id})"
+            for person in context.related_people
+        )
+        lines.append(f"- Related people: {related}")
+
+    if context.relational_pattern == "relation_person":
+        label = context.relation_label or "related person"
+        lines.append(
+            f"- Relational person question: answer who is {label} of the subject "
+            "person using the verified/probable relation list. Include every "
+            "listed target, state probable relations as uncertain, never omit a "
+            "probable target and never promote it to verified."
+        )
+    elif context.relational_pattern == "memory_participant_activity":
+        lines.append(
+            "- Relational memory activity: answer only from the Memories list and "
+            "the related participants. Present it as a memory, never as a "
+            "verified fact."
+        )
+    elif context.relational_pattern == "related_fact":
+        lines.append(
+            "- Relational fact question: the subject person is the related person "
+            "resolved from the question. Answer only from the Facts list, cite "
+            "the supporting relation path and fact, state a probable path or "
+            "fact as uncertain and never attribute the anchor's facts to this "
+            "subject."
+        )
+
     if context.verified_relations:
-        lines.append("- Verified relations (verified_fact, may be stated as fact):")
-        for item in context.verified_relations:
-            lines.append(
-                f"  - id {item.entity_id} | {item.other_display_name} is "
-                f"{item.relationship_type.value}"
+        if context.relational_pattern == "relation_person":
+            subject = (
+                context.person.display_name
+                if context.person is not None
+                else "the subject"
             )
+            label = context.relation_label or "related person"
+            lines.append("- Related relations (verified_fact, may be stated as fact):")
+            for item in context.verified_relations:
+                lines.append(
+                    f"  - id {item.entity_id} | {item.other_display_name} is "
+                    f"{label} of {subject} ({item.epistemic.value})"
+                )
+        elif context.relational_pattern == "related_fact":
+            subject = (
+                context.person.display_name
+                if context.person is not None
+                else "the subject"
+            )
+            lines.append(
+                "- Relational path to subject (verified_fact, supporting evidence only):"
+            )
+            for item in context.verified_relations:
+                lines.append(
+                    f"  - id {item.entity_id} | {subject} is "
+                    f"{item.relationship_type.value} {item.other_display_name} "
+                    f"({item.epistemic.value})"
+                )
+        else:
+            lines.append("- Verified relations (verified_fact, may be stated as fact):")
+            for item in context.verified_relations:
+                lines.append(
+                    f"  - id {item.entity_id} | {item.other_display_name} is "
+                    f"{item.relationship_type.value}"
+                )
 
     if context.probable_relations:
-        lines.append("- Probable relations (probable_fact, must be stated as uncertain):")
-        for item in context.probable_relations:
-            lines.append(
-                f"  - id {item.entity_id} | {item.other_display_name} possibly is "
-                f"{item.relationship_type.value}"
+        if context.relational_pattern == "relation_person":
+            subject = (
+                context.person.display_name
+                if context.person is not None
+                else "the subject"
             )
+            label = context.relation_label or "related person"
+            lines.append(
+                "- Probable relations (probable_fact, must be stated as uncertain):"
+            )
+            for item in context.probable_relations:
+                lines.append(
+                    f"  - id {item.entity_id} | {item.other_display_name} possibly "
+                    f"is {label} of {subject} ({item.epistemic.value})"
+                )
+        elif context.relational_pattern == "related_fact":
+            subject = (
+                context.person.display_name
+                if context.person is not None
+                else "the subject"
+            )
+            lines.append(
+                "- Relational path to subject (probable_fact, supporting evidence only):"
+            )
+            for item in context.probable_relations:
+                lines.append(
+                    f"  - id {item.entity_id} | {subject} possibly is "
+                    f"{item.relationship_type.value} {item.other_display_name} "
+                    f"({item.epistemic.value})"
+                )
+        else:
+            lines.append(
+                "- Probable relations (probable_fact, must be stated as uncertain):"
+            )
+            for item in context.probable_relations:
+                lines.append(
+                    f"  - id {item.entity_id} | {item.other_display_name} possibly is "
+                    f"{item.relationship_type.value}"
+                )
 
     if context.facts:
         lines.append("- Facts (epistemic kind in parentheses):")
@@ -303,10 +396,18 @@ def allowed_sources(context: AnswerContext) -> dict[tuple[str, str], str]:
         key = ("person", str(candidate.id))
         if key not in allowed:
             allowed[key] = "candidate"
-    for item in context.verified_relations:
+    for person in context.related_people:
+        key = ("person", str(person.id))
+        if key not in allowed:
+            allowed[key] = "related"
+    for item in (*context.verified_relations, *context.probable_relations):
         allowed[("relationship", str(item.entity_id))] = item.epistemic.value
-    for item in context.probable_relations:
-        allowed[("relationship", str(item.entity_id))] = item.epistemic.value
+        if item.related_person_id is not None:
+            key = ("person", str(item.related_person_id))
+            if key not in allowed:
+                allowed[key] = "related"
+        if item.source_id is not None:
+            allowed[("source", str(item.source_id))] = "provenance"
     for item in context.facts:
         allowed[("fact", str(item.entity_id))] = item.epistemic.value
         if item.source_id is not None:

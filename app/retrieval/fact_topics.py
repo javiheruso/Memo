@@ -311,4 +311,25 @@ def fact_matches_topic(
     return bool(tokens & accepted)
 
 
-__all__ = ["FactTopic", "classify_fact_question", "fact_matches_topic"]
+def accepted_fact_types(topic: FactTopic) -> frozenset[str]:
+    """Return the stored ``fact_type`` vocabulary accepted for one family.
+
+    The typed relational plan needs an explicit, finite set of stored
+    ``fact_type`` values for B2's ``related_fact`` operation. ``general`` is
+    the union of every family's accepted vocabulary; it never includes a
+    synthetic catch-all value.
+    """
+    if topic is FactTopic.general:
+        values: set[str] = set()
+        for accepted in _FACT_TYPES.values():
+            values.update(accepted)
+        return frozenset(values)
+    return frozenset(_FACT_TYPES.get(topic, frozenset()))
+
+
+__all__ = [
+    "FactTopic",
+    "accepted_fact_types",
+    "classify_fact_question",
+    "fact_matches_topic",
+]

@@ -22,7 +22,7 @@ from app.domain.conversation_context import (
     bound_conversation_history,
 )
 from app.domain.conversation_window import ConversationWindow, TurnSnapshot
-from app.domain.enums import Intent, SensitivityLevel
+from app.domain.enums import EpistemicKind, Intent, SensitivityLevel
 from app.domain.provisional_referent import (
     ProvisionalReferent,
     project_provisional_referent,
@@ -58,7 +58,17 @@ from app.policies.trust import (
     filter_sensitive_memories,
     is_answerable_fact_status,
 )
-from app.relational.retriever import AuthorizedScope
+from app.relational.connections import ConnectionKind
+from app.relational.retriever import (
+    AuthorizedScope,
+    ParticipantDomain,
+    RelationalRetriever,
+    RetrievalBudget,
+    RetrievalOperation,
+    RetrievalTarget,
+    StructuredQuery,
+    TargetResolution,
+)
 from app.repositories.conversation import (
     ConversationAccessDenied,
     ConversationRepository,
@@ -73,14 +83,24 @@ from app.repositories.person import PersonRepository
 from app.repositories.profile import ConversationProfileRepository
 from app.repositories.relationship import RelationshipRepository
 from app.repositories.source import SourceRepository
-from app.retrieval.context_builder import AnswerContext, ContextBuilder
+from app.retrieval.context_builder import AnswerContext, ContextBuilder, MemoryItem
 from app.retrieval.disambiguation import DisambiguationResolver
-from app.retrieval.entity_resolver import EntityResolver, Resolution, ResolutionKind
-from app.retrieval.fact_topics import FactTopic
+from app.retrieval.entity_resolver import (
+    EntityResolver,
+    PersonCandidate,
+    Resolution,
+    ResolutionKind,
+)
+from app.retrieval.fact_topics import FactTopic, fact_matches_topic
 from app.retrieval.intent_router import IntentRouter, RouteResult
 from app.retrieval.interpreter_verifier import (
     InterpreterVerifier,
     VerifiedInterpreterRoute,
+)
+from app.retrieval.relational_plan import (
+    RelationalPattern,
+    RelationalPlan,
+    parse_relational_plan,
 )
 from app.retrieval.relationship_roles import RelationshipRoleQuery
 from app.retrieval.semantic_retriever import (
@@ -90,6 +110,7 @@ from app.retrieval.semantic_retriever import (
 from app.retrieval.structured_retriever import PersonData, StructuredRetriever
 from app.services.admission import AdmissionUnavailableError, EvidenceAdmission
 from app.services.claim_ingestion import ClaimIngestionService
+from app.services.relational_adapter import adapt_memory_participants
 
 logger = logging.getLogger(__name__)
 
@@ -499,7 +520,18 @@ class ConversationService:
         owner_session_id: str | None = None,
     ) -> ChatResult:
         route = self._router.route(text)
-        lookup_requested = self._router.is_personal_lookup_request(text)
+        relational_plan = (
+            parse_relational_plan(text) if self._admission is not None else None
+        )
+        if relational_plan is not None:
+            route = RouteResult(
+                intent=Intent(relational_plan.intent_name),
+                term=relational_plan.anchor_term,
+                fact_topic=relational_plan.fact_topic,
+            )
+        lookup_requested = (
+            self._router.is_personal_lookup_request(text) or relational_plan is not None
+        )
         profile = await self._require_authorized_profile()
         sensitive_topics = _topics_from_profile(profile)
         sensitive_evaluation = evaluate(text, sensitive_topics)
@@ -645,9 +677,11 @@ class ConversationService:
             # person, and do not retrieve, cite or open a knowledge gap.
             # The internal resolution check only decides whether a registered
             # conflict exists; it is not used to answer or cite anything.
-            conflict = await self._provisional_conflict_resolution(
-                route, provisional_referent, lookup_requested
-            )
+            conflict = None
+            if relational_plan is None:
+                conflict = await self._provisional_conflict_resolution(
+                    route, provisional_referent, lookup_requested
+                )
             if conflict is not None and provisional_referent is not None:
                 return await self._provisional_conflict_turn(
                     conversation.id, text, route, provisional_referent
@@ -655,7 +689,9 @@ class ConversationService:
 
             resolution: Resolution | None = None
             context: AnswerContext
-            if continuation is not None:
+            if relational_plan is not None:
+                context, resolution = await self._relational_context(relational_plan)
+            elif continuation is not None:
                 route = continuation.route
                 context = continuation.context or AnswerContext(intent=route.intent)
                 if continuation.context is not None:
@@ -782,7 +818,8 @@ class ConversationService:
             # names are discarded), and this guard makes that invariant explicit:
             # an interpreter suggestion can never open a knowledge gap.
             if (
-                route.relationship_role is None
+                relational_plan is None
+                and route.relationship_role is None
                 and not interpreter_applied
                 and lookup_requested
                 and context.resolution == ResolutionKind.not_found
@@ -1087,6 +1124,380 @@ class ConversationService:
             intent=route.intent,
             answer=answer,
             sources=[],
+        )
+
+    def _relational_abstain_context(
+        self, plan: RelationalPlan, anchor: Person | None = None
+    ) -> AnswerContext:
+        return AnswerContext(
+            intent=Intent(plan.intent_name),
+            term=anchor.display_name if anchor is not None else plan.anchor_term,
+            resolution=None,
+            relational_pattern=plan.pattern.value,
+            relation_label=plan.role_label,
+            policies=[
+                "relational_abstention: no relevant authorized evidence surfaced"
+            ],
+        )
+
+    def _relational_admitted_relationship(self, relationship) -> bool:
+        if self._admission is None or relationship is None:
+            return False
+        if not self._admission.admit_relationship(relationship):
+            return False
+        source = getattr(relationship, "source", None)
+        return (
+            relationship.source_id is not None
+            and source is not None
+            and getattr(source, "id", None) == relationship.source_id
+            and self._admission.admit_source_record(source)
+        )
+
+    def _relational_admitted_fact(self, fact) -> bool:
+        if self._admission is None or fact is None:
+            return False
+        if not self._admission.admit_fact(fact):
+            return False
+        source = getattr(fact, "source", None)
+        return (
+            fact.source_id is not None
+            and source is not None
+            and getattr(source, "id", None) == fact.source_id
+            and self._admission.admit_source_record(source)
+        )
+
+    async def _relational_context(
+        self, plan: RelationalPlan
+    ) -> tuple[AnswerContext, Resolution | None]:
+        """Execute one typed B3.1 plan under the fresh productive admission."""
+        if self._admission is None:  # defensive: only protected path calls this
+            return self._relational_abstain_context(plan), None
+
+        anchor_resolution = self._admit_resolution(
+            await self._resolver.resolve(plan.anchor_term)
+        )
+        if anchor_resolution.kind is ResolutionKind.ambiguous:
+            return (
+                self._context_builder.build_from_resolution(
+                    anchor_resolution, Intent(plan.intent_name)
+                ),
+                anchor_resolution,
+            )
+        if (
+            anchor_resolution.kind is not ResolutionKind.resolved
+            or anchor_resolution.person is None
+        ):
+            return self._relational_abstain_context(plan), None
+
+        anchor = await self._authorized_person(anchor_resolution.person.id)
+        if anchor is None:
+            return self._relational_abstain_context(plan), None
+
+        if plan.pattern is RelationalPattern.relation_person:
+            operation = RetrievalOperation.relation_person
+            target = RetrievalTarget(
+                relationship_types=frozenset(plan.query_relationship_types)
+            )
+        elif plan.pattern is RelationalPattern.memory_participant_activity:
+            operation = RetrievalOperation.participants
+            target = RetrievalTarget(participant_domain=ParticipantDomain.memory)
+        else:
+            if not plan.fact_types:
+                return self._relational_abstain_context(plan, anchor), None
+            operation = RetrievalOperation.related_fact
+            target = RetrievalTarget(
+                relationship_types=frozenset(plan.query_relationship_types),
+                fact_types=frozenset(plan.fact_types),
+            )
+
+        # Always use the operation's fresh EvidenceAdmission scope, a finite
+        # max_hops=1 budget and no diagnostics opt-in. Productive callers
+        # already build a safe scope; disabling the laboratory-only defensive
+        # flags here guarantees an injected/legacy scope can never widen the
+        # relational read.
+        query = StructuredQuery(
+            operation=operation,
+            anchors=(anchor.id,),
+            target=target,
+            scope=replace(
+                self._admission.scope,
+                allow_unclassified=False,
+                explore_withheld=False,
+                explore_above_threshold=False,
+                authorized_diagnostics=False,
+            ),
+            budget=RetrievalBudget(max_hops=1),
+        )
+        report = await RelationalRetriever(self._session).retrieve(query)
+
+        if plan.pattern is RelationalPattern.relation_person:
+            return await self._relation_person_context(plan, anchor, report)
+        if plan.pattern is RelationalPattern.memory_participant_activity:
+            return await self._memory_participant_context(plan, anchor, report)
+        return await self._related_fact_context(plan, anchor, report)
+
+    async def _relation_person_context(
+        self, plan: RelationalPlan, anchor: Person, report
+    ) -> tuple[AnswerContext, Resolution | None]:
+        if (
+            report.truncated
+            or report.target_resolution
+            in (
+                TargetResolution.blocked,
+                TargetResolution.not_found,
+                TargetResolution.indeterminate,
+            )
+            or not report.evidence_authorized
+        ):
+            return self._relational_abstain_context(plan, anchor), None
+
+        verified_items = []
+        probable_items = []
+        related_people: list[PersonCandidate] = []
+        seen_targets: set[uuid.UUID] = set()
+        for result in report.evidence_authorized:
+            if getattr(result, "truncated", False):
+                return self._relational_abstain_context(plan, anchor), None
+            target_id = result.target_person_id
+            if target_id == anchor.id:
+                continue
+            target = await self._authorized_person(target_id)
+            if target is None:
+                continue
+            found = False
+            for hop in result.path:
+                if hop.kind is not ConnectionKind.relationship:
+                    continue
+                relationship = await self._relationships.get(
+                    hop.evidence.backing_record_id
+                )
+                if not self._relational_admitted_relationship(relationship):
+                    continue
+                if {relationship.person_a_id, relationship.person_b_id} != {
+                    anchor.id,
+                    target.id,
+                }:
+                    continue
+                base_item = self._context_builder._relationship_item(
+                    relationship, target.id
+                )
+                if (
+                    plan.target_relationship_types
+                    and base_item.relationship_type.value
+                    not in plan.target_relationship_types
+                ):
+                    continue
+                item = replace(
+                    base_item,
+                    other_display_name=target.display_name,
+                    related_person_id=target.id,
+                )
+                if item.epistemic == EpistemicKind.verified_fact:
+                    verified_items.append(item)
+                else:
+                    probable_items.append(item)
+                found = True
+            if found and target_id not in seen_targets:
+                seen_targets.add(target_id)
+                related_people.append(
+                    PersonCandidate(id=target.id, display_name=target.display_name)
+                )
+
+        if not related_people or not (verified_items or probable_items):
+            return self._relational_abstain_context(plan, anchor), None
+        return (
+            AnswerContext(
+                intent=Intent.person_query,
+                term=anchor.display_name,
+                resolution=ResolutionKind.resolved,
+                person=PersonCandidate(id=anchor.id, display_name=anchor.display_name),
+                verified_relations=verified_items,
+                probable_relations=probable_items,
+                related_people=related_people,
+                relational_pattern=plan.pattern.value,
+                relation_label=plan.role_label,
+            ),
+            None,
+        )
+
+    async def _memory_participant_context(
+        self, plan: RelationalPlan, anchor: Person, report
+    ) -> tuple[AnswerContext, Resolution | None]:
+        if (
+            report.truncated
+            or report.target_resolution
+            in (
+                TargetResolution.blocked,
+                TargetResolution.ambiguous,
+                TargetResolution.not_found,
+                TargetResolution.indeterminate,
+            )
+            or not report.evidence_authorized
+        ):
+            return self._relational_abstain_context(plan, anchor), None
+
+        matches = await adapt_memory_participants(
+            self._session,
+            self._admission,
+            report,
+            anchor_person_id=anchor.id,
+            activity=plan.activity,
+        )
+        if not matches:
+            return self._relational_abstain_context(plan, anchor), None
+
+        related_people: list[PersonCandidate] = []
+        memories: list[MemoryItem] = []
+        seen_targets: set[uuid.UUID] = set()
+        seen_memories: set[uuid.UUID] = set()
+        for match in matches:
+            if match.target_person_id == anchor.id:
+                continue
+            target = await self._authorized_person(match.target_person_id)
+            if target is None:
+                continue
+            if target.id not in seen_targets:
+                seen_targets.add(target.id)
+                related_people.append(
+                    PersonCandidate(id=target.id, display_name=target.display_name)
+                )
+            for memory in match.memories:
+                if memory.id in seen_memories:
+                    continue
+                if not self._admission.admit_memory(memory):
+                    continue
+                seen_memories.add(memory.id)
+                memories.append(
+                    MemoryItem(
+                        entity_id=memory.id,
+                        title=memory.title,
+                        narrative=memory.narrative,
+                        memory_status=memory.memory_status,
+                        epistemic=EpistemicKind.memory,
+                    )
+                )
+        if not related_people or not memories:
+            return self._relational_abstain_context(plan, anchor), None
+        return (
+            AnswerContext(
+                intent=Intent.memory_query,
+                term=anchor.display_name,
+                resolution=ResolutionKind.resolved,
+                person=PersonCandidate(id=anchor.id, display_name=anchor.display_name),
+                memories=memories,
+                related_people=related_people,
+                relational_pattern=plan.pattern.value,
+            ),
+            None,
+        )
+
+    async def _related_fact_context(
+        self, plan: RelationalPlan, anchor: Person, report
+    ) -> tuple[AnswerContext, Resolution | None]:
+        if (
+            report.truncated
+            or report.target_resolution
+            in (
+                TargetResolution.blocked,
+                TargetResolution.ambiguous,
+                TargetResolution.not_found,
+                TargetResolution.indeterminate,
+            )
+            or not report.evidence_authorized
+        ):
+            return self._relational_abstain_context(plan, anchor), None
+
+        results = list(report.evidence_authorized)
+        if len(results) != 1:
+            return self._relational_abstain_context(plan, anchor), None
+        result = results[0]
+        if (
+            result.truncated
+            or result.target_resolution is not TargetResolution.resolved
+        ):
+            return self._relational_abstain_context(plan, anchor), None
+        target_id = result.target_person_id
+        if target_id == anchor.id:
+            return self._relational_abstain_context(plan, anchor), None
+        target = await self._authorized_person(target_id)
+        if target is None:
+            return self._relational_abstain_context(plan, anchor), None
+
+        dependency_items = []
+        for hop in result.path:
+            if hop.kind is not ConnectionKind.relationship:
+                continue
+            relationship = await self._relationships.get(hop.evidence.backing_record_id)
+            if not self._relational_admitted_relationship(relationship):
+                continue
+            if {relationship.person_a_id, relationship.person_b_id} != {
+                anchor.id,
+                target.id,
+            }:
+                continue
+            item = self._context_builder._relationship_item(relationship, target.id)
+            if (
+                plan.target_relationship_types
+                and item.relationship_type.value not in plan.target_relationship_types
+            ):
+                continue
+            dependency_items.append(item)
+        if not dependency_items:
+            return self._relational_abstain_context(plan, anchor), None
+
+        facts = []
+        seen_facts: set[uuid.UUID] = set()
+        for fact_evidence in result.fact_evidence:
+            if fact_evidence.fact_id in seen_facts:
+                continue
+            fact = await self._facts.get(fact_evidence.fact_id)
+            if not self._relational_admitted_fact(fact):
+                continue
+            if fact.subject_person_id != target.id:
+                continue
+            if plan.fact_types and fact.fact_type not in plan.fact_types:
+                continue
+            if plan.fact_topic is not None and not fact_matches_topic(
+                fact.fact_type, topic=plan.fact_topic
+            ):
+                continue
+            seen_facts.add(fact.id)
+            facts.append(fact)
+        if not facts:
+            return self._relational_abstain_context(plan, anchor), None
+
+        verified_items = [
+            item
+            for item in dependency_items
+            if item.epistemic == EpistemicKind.verified_fact
+        ]
+        probable_items = [
+            item
+            for item in dependency_items
+            if item.epistemic != EpistemicKind.verified_fact
+        ]
+        path_probable = bool(probable_items)
+        fact_items = []
+        for fact in facts:
+            fact_item = self._context_builder._fact_item(fact)
+            if path_probable and fact_item.epistemic == EpistemicKind.verified_fact:
+                fact_item = replace(fact_item, epistemic=EpistemicKind.probable_fact)
+            fact_items.append(fact_item)
+        return (
+            AnswerContext(
+                intent=Intent.fact_query,
+                term=target.display_name,
+                resolution=ResolutionKind.resolved,
+                person=PersonCandidate(id=target.id, display_name=target.display_name),
+                related_people=[
+                    PersonCandidate(id=anchor.id, display_name=anchor.display_name)
+                ],
+                verified_relations=verified_items,
+                probable_relations=probable_items,
+                facts=fact_items,
+                relational_pattern=plan.pattern.value,
+            ),
+            None,
         )
 
     async def _relationship_query_context(
@@ -1468,7 +1879,59 @@ class ConversationService:
             )
             for source in answer.sources
         ]
+        if context.relational_pattern == "related_fact":
+            normalized = self._with_relational_dependencies(
+                context, normalized, allowed
+            )
         return replace(answer, sources=normalized)
+
+    @staticmethod
+    def _with_relational_dependencies(
+        context: AnswerContext,
+        sources: list[ResponseSourceRef],
+        allowed: dict[tuple[str, str], str],
+    ) -> list[ResponseSourceRef]:
+        """Force the fact and relation-path dependencies to be persisted.
+
+        ``related_fact`` continuity and later revocation checks depend on both
+        the supporting relation hop and the target fact being stored as
+        response sources. A generative responder can write a valid answer while
+        citing only a subset, so the service appends every required dependency
+        using the context-derived usage type instead of trusting omission.
+        """
+        merged = list(sources)
+        seen = {(source.entity_type, str(source.entity_id)) for source in merged}
+
+        def add(entity_type: str, entity_id) -> None:
+            if entity_id is None:
+                return
+            key = (entity_type, str(entity_id))
+            if key in seen:
+                return
+            usage = allowed.get(key)
+            if usage is None:
+                return
+            seen.add(key)
+            merged.append(
+                ResponseSourceRef(
+                    entity_type=entity_type,
+                    entity_id=entity_id,
+                    usage_type=usage,
+                )
+            )
+
+        if context.person is not None:
+            add("person", context.person.id)
+        for person in context.related_people:
+            add("person", person.id)
+        for item in context.facts:
+            add("fact", item.entity_id)
+            add("source", item.source_id)
+        for item in (*context.verified_relations, *context.probable_relations):
+            add("relationship", item.entity_id)
+            add("person", item.related_person_id)
+            add("source", item.source_id)
+        return merged
 
     async def _source_authorized(self, source) -> bool:
         return await self._source_authorizer.source_authorized(source)

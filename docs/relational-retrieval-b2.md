@@ -670,7 +670,13 @@ access path. No index decision is made in B2.
   grounding/naturality debugging; operators must treat those reports as
   protected data.
 
-## B3 proposal (not implemented)
+## B3 proposal (partially implemented by B3.1)
+
+> **B3.1 update.** Conversational integration is now implemented for the
+> protected conversation path only, through a typed server-side plan parser and
+> re-admission adapter; see `docs/relational-integration-b3.1.md`. The B2
+> retriever, its datasets, cases, metrics and acceptance criteria are
+> unchanged.
 
 B3 should be a separate, reviewable change, not part of B2:
 
