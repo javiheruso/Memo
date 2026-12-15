@@ -24,7 +24,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
-from app.domain.enums import Intent, invert_relationship_type
+from app.domain.enums import EpistemicKind, Intent, invert_relationship_type
 from app.retrieval.context_builder import AnswerContext, FactItem, MemoryItem
 from app.retrieval.entity_resolver import ResolutionKind
 
@@ -50,7 +50,6 @@ _GROUNDING_STOPWORDS = frozenset(
         "del",
         "el",
         "ella",
-        "el",
         "ellos",
         "en",
         "era",
@@ -225,7 +224,9 @@ class ClaimSupportAudit:
 
 
 def _segments(answer: str) -> list[str]:
-    return [segment.strip() for segment in _CLAIM_SPLIT.split(answer) if segment.strip()]
+    return [
+        segment.strip() for segment in _CLAIM_SPLIT.split(answer) if segment.strip()
+    ]
 
 
 def _is_question(segment: str) -> bool:
@@ -244,7 +245,9 @@ def _unit(kind: str, *parts: str | None) -> _SupportUnit:
 
 
 def _relation_label(relationship_type: object) -> str:
-    return _RELATION_LABELS.get(str(getattr(relationship_type, "value", relationship_type)), "")
+    return _RELATION_LABELS.get(
+        str(getattr(relationship_type, "value", relationship_type)), ""
+    )
 
 
 def support_units(context: AnswerContext) -> list[_SupportUnit]:
@@ -253,6 +256,8 @@ def support_units(context: AnswerContext) -> list[_SupportUnit]:
     units: list[_SupportUnit] = []
     if subject:
         units.append(_unit("subject", subject))
+    for person in context.related_people:
+        units.append(_unit("subject", person.display_name))
     for item in (*context.verified_relations, *context.probable_relations):
         label = _relation_label(item.relationship_type)
         inverse = _relation_label(invert_relationship_type(item.relationship_type))
@@ -380,6 +385,26 @@ def answer_needs_deterministic_responder(
     """
     if context.sensitive_topic_requested is not None:
         return True
+    if context.relational_pattern is not None:
+        # An unresolved relational plan abstains in the service. A provider
+        # must never turn that abstention into an improvised person, relation
+        # or fact; the deterministic responder renders the explicit no-data
+        # reply for the typed pattern.
+        if context.resolution is not ResolutionKind.ambiguous and not has_stored_detail(
+            context
+        ):
+            return True
+        # A probable relational path or fact must never be phrased as verified.
+        # Route it to the deterministic renderer, which labels each item with
+        # its epistemic kind and keeps probable sources probable.
+        if context.relational_pattern == "related_fact" and (
+            context.probable_relations
+            or any(
+                item.epistemic is not EpistemicKind.verified_fact
+                for item in context.facts
+            )
+        ):
+            return True
     if context.intent == Intent.memory_query:
         return True
     if context.intent == Intent.person_query:
@@ -389,6 +414,10 @@ def answer_needs_deterministic_responder(
             return True
         return not answer_is_claim_free(context, answer, message)
     if context.intent == Intent.fact_query:
+        if context.probable_relations or any(
+            item.epistemic is not EpistemicKind.verified_fact for item in context.facts
+        ):
+            return True
         if not context.facts:
             return not no_data_answer_is_safe(context, answer, message)
         return not answer_claims_are_supported(
