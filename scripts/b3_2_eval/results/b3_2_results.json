@@ -1,0 +1,4984 @@
+{
+  "schema": "memo-b3.2-conversation-eval-report/1",
+  "corpus_schema": "memo-b3.2-conversation-eval/1",
+  "executed_at": "2026-12-15T18:12:46.804729+00:00",
+  "duration_ms": 14996.56601800234,
+  "git": {
+    "commit": "5f55ebd442065f2559d11d03a600149e7a848c81",
+    "dirty": true,
+    "status_porcelain": [
+      " M app/llm/deterministic.py",
+      " M app/llm/prompt_builder.py",
+      "?? docs/b3.2-evaluation.md",
+      "?? recursos/",
+      "?? scripts/"
+    ]
+  },
+  "database": {
+    "managed": true,
+    "label": "managed-disposable-container",
+    "image": "pgvector/pgvector:pg16",
+    "loopback_only": true,
+    "postgres_version": "PostgreSQL 16.15 (Debian 16.15-1.pgdg12+2) on x86_64-pc-linux-gnu, compiled by gcc (Debian 12.2.0-14+deb12u1) 12.2.0, 64-bit",
+    "pgvector_version": "0.8.7"
+  },
+  "preflight": {
+    "postgres_version": "PostgreSQL 16.15 (Debian 16.15-1.pgdg12+2) on x86_64-pc-linux-gnu, compiled by gcc (Debian 12.2.0-14+deb12u1) 12.2.0, 64-bit",
+    "pgvector_version": "0.8.7",
+    "settings": {
+      "environment": "development",
+      "chat_legacy_lab": false,
+      "responder": "deterministic",
+      "embedder": "deterministic",
+      "claim_extractor": "deterministic",
+      "claim_grouper": "deterministic",
+      "claim_contradiction_detector": "deterministic",
+      "interpreter": "",
+      "llm_base_url": "",
+      "embedder_base_url": "",
+      "interpreter_base_url": ""
+    },
+    "responder_type": "DeterministicResponder",
+    "embedder_type": "DeterministicEmbedder",
+    "interpreter_enabled": false
+  },
+  "boundary_checks": {
+    "passed": true,
+    "checks": [
+      {
+        "name": "legacy_chat_lab_disabled",
+        "passed": true,
+        "observed": {
+          "legacy_lab_enabled": false
+        }
+      },
+      {
+        "name": "health",
+        "passed": true,
+        "observed": {
+          "status_code": 200,
+          "body": {
+            "status": "ok",
+            "app": "memo",
+            "version": "0.1.0",
+            "environment": "development"
+          }
+        }
+      },
+      {
+        "name": "protected_bootstrap",
+        "passed": true,
+        "observed": {
+          "status_code": 200,
+          "cookie_kind": "v2"
+        }
+      },
+      {
+        "name": "invalid_cookie_no_legacy_fallback",
+        "passed": true,
+        "observed": {
+          "status_code": 503,
+          "conversations_before": 1,
+          "conversations_after": 1
+        }
+      }
+    ]
+  },
+  "summary": {
+    "scenarios_total": 32,
+    "scenarios_passed": 32,
+    "scenarios_failed": 0,
+    "scenarios_errors": 0,
+    "scenarios_highlighted": 10,
+    "turns_total": 67,
+    "turns_passed": 67,
+    "turns_failed": 0,
+    "turns_errors": 0,
+    "latency_ms": {
+      "count": 67,
+      "min": 21.820828987983987,
+      "p50": 31.737941986648366,
+      "p95": 48.93899700255133,
+      "max": 86.24145400244743,
+      "mean": 33.07818423751603
+    },
+    "sql_total": {
+      "count": 67,
+      "min": 17.0,
+      "p50": 29.0,
+      "p95": 40.0,
+      "max": 40.0,
+      "mean": 27.65671641791045
+    },
+    "sql_select": {
+      "count": 67,
+      "min": 14.0,
+      "p50": 25.0,
+      "p95": 37.0,
+      "max": 37.0,
+      "mean": 24.53731343283582
+    },
+    "categories": {
+      "relation_person": {
+        "total": 9,
+        "passed": 9,
+        "failed": 0,
+        "errors": 0
+      },
+      "related_fact": {
+        "total": 9,
+        "passed": 9,
+        "failed": 0,
+        "errors": 0
+      },
+      "memory_participant": {
+        "total": 6,
+        "passed": 6,
+        "failed": 0,
+        "errors": 0
+      },
+      "continuity": {
+        "total": 8,
+        "passed": 8,
+        "failed": 0,
+        "errors": 0
+      }
+    }
+  },
+  "scenarios": [
+    {
+      "id": "rp_daughter_non_promotion",
+      "category": "relation_person",
+      "highlight": true,
+      "description": "Daughter-of-Carmen relation answer with truthful sources; a later possessive follow-up must not promote the related target as the continuity subject.",
+      "probes": [],
+      "status": "pass",
+      "embeddings_backfilled": 7,
+      "actions_applied": [],
+      "duration_ms": 125.75685500632972,
+      "failures": [],
+      "turns": [
+        {
+          "turn": 1,
+          "message": "¿Quién es la hija de Carmen?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "person_query",
+          "answer": "María es la hija de Carmen (según un familiar).",
+          "sources": [
+            {
+              "entity_type": "person",
+              "entity_id": "7407291e-a549-4da5-9a18-ba17da2882f2",
+              "usage_type": "subject"
+            },
+            {
+              "entity_type": "person",
+              "entity_id": "5697d375-0a20-43d6-85af-0d457e05187e",
+              "usage_type": "related"
+            },
+            {
+              "entity_type": "relationship",
+              "entity_id": "cf23087d-b157-44d4-9188-9fa63b209939",
+              "usage_type": "verified_fact"
+            },
+            {
+              "entity_type": "source",
+              "entity_id": "079ff0cf-f4b0-40ff-b325-a689c3cfd002",
+              "usage_type": "provenance"
+            }
+          ],
+          "source_keys": [
+            "person:carmen",
+            "person:maria",
+            "relationship:maria_carmen",
+            "source:family_records"
+          ],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 86.24145400244743,
+          "sql_total": 29,
+          "sql_select": 25,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:María",
+              "passed": true
+            },
+            {
+              "name": "contains:hija de Carmen",
+              "passed": true
+            },
+            {
+              "name": "not_contains:Santa Pola",
+              "passed": true
+            },
+            {
+              "name": "not_contains:1985",
+              "passed": true
+            },
+            {
+              "name": "source_types",
+              "passed": true
+            },
+            {
+              "name": "usage_types_include",
+              "passed": true
+            },
+            {
+              "name": "usage_types_exclude",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:maria",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:carmen",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:relationship:maria_carmen",
+              "passed": true
+            }
+          ],
+          "failures": []
+        },
+        {
+          "turn": 2,
+          "message": "Háblame sobre su infancia.",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "fact_query",
+          "answer": "No sé nada de la infancia de Carmen todavía.",
+          "sources": [
+            {
+              "entity_type": "person",
+              "entity_id": "7407291e-a549-4da5-9a18-ba17da2882f2",
+              "usage_type": "subject"
+            }
+          ],
+          "source_keys": [
+            "person:carmen"
+          ],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 39.252936985576525,
+          "sql_total": 34,
+          "sql_select": 31,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:No sé nada de la infancia de Carmen todavía.",
+              "passed": true
+            },
+            {
+              "name": "not_contains:María",
+              "passed": true
+            },
+            {
+              "name": "source_types",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:carmen",
+              "passed": true
+            },
+            {
+              "name": "forbid_source_key:person:maria",
+              "passed": true
+            }
+          ],
+          "failures": []
+        }
+      ]
+    },
+    {
+      "id": "rp_mother_and_grandmother_reverse",
+      "category": "relation_person",
+      "highlight": true,
+      "description": "Reverse-direction relation queries (mother of María, grandmother of Javi) resolve the correct anchor and target.",
+      "probes": [],
+      "status": "pass",
+      "embeddings_backfilled": 7,
+      "actions_applied": [],
+      "duration_ms": 76.49817399214953,
+      "failures": [],
+      "turns": [
+        {
+          "turn": 1,
+          "message": "¿Quién es la madre de María?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "person_query",
+          "answer": "Carmen es la madre de María (según un familiar).",
+          "sources": [
+            {
+              "entity_type": "person",
+              "entity_id": "04380c58-c69e-4399-ae16-33220d661dba",
+              "usage_type": "subject"
+            },
+            {
+              "entity_type": "person",
+              "entity_id": "8ce04056-e65a-47f6-becb-b7714033d511",
+              "usage_type": "related"
+            },
+            {
+              "entity_type": "relationship",
+              "entity_id": "2f543c86-2af3-45ea-826c-cf86b4d1af39",
+              "usage_type": "verified_fact"
+            },
+            {
+              "entity_type": "source",
+              "entity_id": "539de347-35f3-4b1d-a27a-5ead1ea516bc",
+              "usage_type": "provenance"
+            }
+          ],
+          "source_keys": [
+            "person:maria",
+            "person:carmen",
+            "relationship:maria_carmen",
+            "source:family_records"
+          ],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 35.32045299652964,
+          "sql_total": 29,
+          "sql_select": 25,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:Carmen",
+              "passed": true
+            },
+            {
+              "name": "contains:madre de María",
+              "passed": true
+            },
+            {
+              "name": "source_types",
+              "passed": true
+            },
+            {
+              "name": "usage_types_include",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:carmen",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:maria",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:relationship:maria_carmen",
+              "passed": true
+            }
+          ],
+          "failures": []
+        },
+        {
+          "turn": 2,
+          "message": "¿Quién es la abuela de Javi?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "person_query",
+          "answer": "Carmen es la abuela de Javi (según un familiar).",
+          "sources": [
+            {
+              "entity_type": "person",
+              "entity_id": "6041bcb0-6954-4efb-98cc-94d8664fbbd8",
+              "usage_type": "subject"
+            },
+            {
+              "entity_type": "person",
+              "entity_id": "8ce04056-e65a-47f6-becb-b7714033d511",
+              "usage_type": "related"
+            },
+            {
+              "entity_type": "relationship",
+              "entity_id": "ba78fea4-9a0c-47c5-addb-85f9ff90f5a4",
+              "usage_type": "verified_fact"
+            },
+            {
+              "entity_type": "source",
+              "entity_id": "539de347-35f3-4b1d-a27a-5ead1ea516bc",
+              "usage_type": "provenance"
+            }
+          ],
+          "source_keys": [
+            "person:javi",
+            "person:carmen",
+            "relationship:javi_carmen",
+            "source:family_records"
+          ],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 40.93500098679215,
+          "sql_total": 40,
+          "sql_select": 37,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:Carmen",
+              "passed": true
+            },
+            {
+              "name": "contains:abuela de Javi",
+              "passed": true
+            },
+            {
+              "name": "source_types",
+              "passed": true
+            },
+            {
+              "name": "usage_types_include",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:carmen",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:javi",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:relationship:javi_carmen",
+              "passed": true
+            }
+          ],
+          "failures": []
+        }
+      ]
+    },
+    {
+      "id": "rp_spouse_and_partner_both_directions",
+      "category": "relation_person",
+      "highlight": false,
+      "description": "Spouse/partner role labels work from both anchors in different turns.",
+      "probes": [],
+      "status": "pass",
+      "embeddings_backfilled": 7,
+      "actions_applied": [],
+      "duration_ms": 86.90111798932776,
+      "failures": [],
+      "turns": [
+        {
+          "turn": 1,
+          "message": "¿Quién es la pareja de Carmen?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "person_query",
+          "answer": "Antonio es la pareja de Carmen (según un familiar).",
+          "sources": [
+            {
+              "entity_type": "person",
+              "entity_id": "dc162b0b-c675-4d92-8597-411535bd20d2",
+              "usage_type": "subject"
+            },
+            {
+              "entity_type": "person",
+              "entity_id": "a515cfae-7772-491b-a318-80a966e22c60",
+              "usage_type": "related"
+            },
+            {
+              "entity_type": "relationship",
+              "entity_id": "df612576-d47f-4f8e-9b8b-fb815962e2aa",
+              "usage_type": "verified_fact"
+            },
+            {
+              "entity_type": "source",
+              "entity_id": "3edab81a-9da0-42fd-9c26-dbd7ea9bc936",
+              "usage_type": "provenance"
+            }
+          ],
+          "source_keys": [
+            "person:carmen",
+            "person:antonio",
+            "relationship:carmen_antonio",
+            "source:family_records"
+          ],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 37.66634000930935,
+          "sql_total": 29,
+          "sql_select": 25,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:Antonio",
+              "passed": true
+            },
+            {
+              "name": "contains:pareja de Carmen",
+              "passed": true
+            },
+            {
+              "name": "source_types",
+              "passed": true
+            },
+            {
+              "name": "usage_types_include",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:antonio",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:carmen",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:relationship:carmen_antonio",
+              "passed": true
+            }
+          ],
+          "failures": []
+        },
+        {
+          "turn": 2,
+          "message": "¿Quién es la mujer de Antonio?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "person_query",
+          "answer": "Carmen es la mujer de Antonio (según un familiar).",
+          "sources": [
+            {
+              "entity_type": "person",
+              "entity_id": "a515cfae-7772-491b-a318-80a966e22c60",
+              "usage_type": "subject"
+            },
+            {
+              "entity_type": "person",
+              "entity_id": "dc162b0b-c675-4d92-8597-411535bd20d2",
+              "usage_type": "related"
+            },
+            {
+              "entity_type": "relationship",
+              "entity_id": "df612576-d47f-4f8e-9b8b-fb815962e2aa",
+              "usage_type": "verified_fact"
+            },
+            {
+              "entity_type": "source",
+              "entity_id": "3edab81a-9da0-42fd-9c26-dbd7ea9bc936",
+              "usage_type": "provenance"
+            }
+          ],
+          "source_keys": [
+            "person:antonio",
+            "person:carmen",
+            "relationship:carmen_antonio",
+            "source:family_records"
+          ],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 48.93899700255133,
+          "sql_total": 40,
+          "sql_select": 37,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:Carmen",
+              "passed": true
+            },
+            {
+              "name": "contains:mujer de Antonio",
+              "passed": true
+            },
+            {
+              "name": "source_types",
+              "passed": true
+            },
+            {
+              "name": "usage_types_include",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:carmen",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:antonio",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:relationship:carmen_antonio",
+              "passed": true
+            }
+          ],
+          "failures": []
+        }
+      ]
+    },
+    {
+      "id": "rp_lowercase_accentless",
+      "category": "relation_person",
+      "highlight": false,
+      "description": "Lowercase, unpunctuated and accentless STT-like relational questions still parse and resolve.",
+      "probes": [],
+      "status": "pass",
+      "embeddings_backfilled": 7,
+      "actions_applied": [],
+      "duration_ms": 73.85698502184823,
+      "failures": [],
+      "turns": [
+        {
+          "turn": 1,
+          "message": "quien es la hija de carmen",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "person_query",
+          "answer": "María es la hija de Carmen (según un familiar).",
+          "sources": [
+            {
+              "entity_type": "person",
+              "entity_id": "e0b43870-8a6d-4274-93bd-c1f1f679a408",
+              "usage_type": "subject"
+            },
+            {
+              "entity_type": "person",
+              "entity_id": "1de6fd74-c081-41ec-a4e7-140fa89d598f",
+              "usage_type": "related"
+            },
+            {
+              "entity_type": "relationship",
+              "entity_id": "8cf6b51f-e74d-4257-9589-01dde38d043c",
+              "usage_type": "verified_fact"
+            },
+            {
+              "entity_type": "source",
+              "entity_id": "4fb50a30-908e-4080-bced-c4e2a30c0235",
+              "usage_type": "provenance"
+            }
+          ],
+          "source_keys": [
+            "person:carmen",
+            "person:maria",
+            "relationship:maria_carmen",
+            "source:family_records"
+          ],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 33.78413198515773,
+          "sql_total": 29,
+          "sql_select": 25,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:María",
+              "passed": true
+            },
+            {
+              "name": "contains:hija de",
+              "passed": true
+            },
+            {
+              "name": "source_types",
+              "passed": true
+            },
+            {
+              "name": "usage_types_include",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:maria",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:carmen",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:relationship:maria_carmen",
+              "passed": true
+            }
+          ],
+          "failures": []
+        },
+        {
+          "turn": 2,
+          "message": "quien es la abuela de javi",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "person_query",
+          "answer": "Carmen es la abuela de Javi (según un familiar).",
+          "sources": [
+            {
+              "entity_type": "person",
+              "entity_id": "dd26fa11-9fc8-45e2-8d76-d58e12e91c38",
+              "usage_type": "subject"
+            },
+            {
+              "entity_type": "person",
+              "entity_id": "e0b43870-8a6d-4274-93bd-c1f1f679a408",
+              "usage_type": "related"
+            },
+            {
+              "entity_type": "relationship",
+              "entity_id": "328888dd-6a8e-4280-ba10-dd3858fa0a0d",
+              "usage_type": "verified_fact"
+            },
+            {
+              "entity_type": "source",
+              "entity_id": "4fb50a30-908e-4080-bced-c4e2a30c0235",
+              "usage_type": "provenance"
+            }
+          ],
+          "source_keys": [
+            "person:javi",
+            "person:carmen",
+            "relationship:javi_carmen",
+            "source:family_records"
+          ],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 39.85752200242132,
+          "sql_total": 40,
+          "sql_select": 37,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:Carmen",
+              "passed": true
+            },
+            {
+              "name": "contains:abuela de",
+              "passed": true
+            },
+            {
+              "name": "source_types",
+              "passed": true
+            },
+            {
+              "name": "usage_types_include",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:carmen",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:javi",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:relationship:javi_carmen",
+              "passed": true
+            }
+          ],
+          "failures": []
+        }
+      ]
+    },
+    {
+      "id": "rp_unknown_anchor_abstains",
+      "category": "relation_person",
+      "highlight": false,
+      "description": "Unknown relation anchors fail closed with no invented target and no sources.",
+      "probes": [],
+      "status": "pass",
+      "embeddings_backfilled": 7,
+      "actions_applied": [],
+      "duration_ms": 45.521102991187945,
+      "failures": [],
+      "turns": [
+        {
+          "turn": 1,
+          "message": "¿Quién es la hija de Eustaquio?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "person_query",
+          "answer": "No tengo guardado ese dato.",
+          "sources": [],
+          "source_keys": [],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 22.11696997983381,
+          "sql_total": 19,
+          "sql_select": 16,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:No tengo guardado",
+              "passed": true
+            },
+            {
+              "name": "not_contains:María",
+              "passed": true
+            },
+            {
+              "name": "expect_no_sources",
+              "passed": true
+            }
+          ],
+          "failures": []
+        },
+        {
+          "turn": 2,
+          "message": "¿Quién es la madre de Eustaquio?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "person_query",
+          "answer": "No tengo guardado ese dato.",
+          "sources": [],
+          "source_keys": [],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 23.26093299780041,
+          "sql_total": 21,
+          "sql_select": 19,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:No tengo guardado",
+              "passed": true
+            },
+            {
+              "name": "not_contains:Carmen",
+              "passed": true
+            },
+            {
+              "name": "expect_no_sources",
+              "passed": true
+            }
+          ],
+          "failures": []
+        }
+      ]
+    },
+    {
+      "id": "rp_pending_other_not_surfaced",
+      "category": "relation_person",
+      "highlight": false,
+      "description": "Pending and unsupported 'other' relational rows are not surfaced as answers.",
+      "probes": [],
+      "status": "pass",
+      "embeddings_backfilled": 7,
+      "actions_applied": [],
+      "duration_ms": 51.56589098623954,
+      "failures": [],
+      "turns": [
+        {
+          "turn": 1,
+          "message": "¿Quién es el amigo de Carmen?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "person_query",
+          "answer": "No tengo guardado ese dato.",
+          "sources": [],
+          "source_keys": [],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 25.31139602069743,
+          "sql_total": 22,
+          "sql_select": 19,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:No tengo guardado",
+              "passed": true
+            },
+            {
+              "name": "not_contains:Paco",
+              "passed": true
+            },
+            {
+              "name": "expect_no_sources",
+              "passed": true
+            }
+          ],
+          "failures": []
+        },
+        {
+          "turn": 2,
+          "message": "¿Quién es la pareja de Paco?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "person_query",
+          "answer": "No tengo guardado ese dato.",
+          "sources": [],
+          "source_keys": [],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 26.120641006855294,
+          "sql_total": 24,
+          "sql_select": 22,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:No tengo guardado",
+              "passed": true
+            },
+            {
+              "name": "not_contains:Carmen",
+              "passed": true
+            },
+            {
+              "name": "not_contains:Antonio",
+              "passed": true
+            },
+            {
+              "name": "expect_no_sources",
+              "passed": true
+            }
+          ],
+          "failures": []
+        }
+      ]
+    },
+    {
+      "id": "rp_ambiguous_anchor_probe",
+      "category": "relation_person",
+      "highlight": true,
+      "description": "Temporary Paco García probe creates an ambiguous anchor; relational and plain person queries surface both candidates and an acceptance does not collapse ambiguity.",
+      "probes": [
+        "paco_garcia"
+      ],
+      "status": "pass",
+      "embeddings_backfilled": 7,
+      "actions_applied": [],
+      "duration_ms": 79.28657799493521,
+      "failures": [],
+      "turns": [
+        {
+          "turn": 1,
+          "message": "¿Quién es la hija de Paco?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "person_query",
+          "answer": "Hay varias personas llamadas paco: Paco Navarro, Paco García. ¿A cuál te refieres?",
+          "sources": [
+            {
+              "entity_type": "person",
+              "entity_id": "a8aac709-5110-45dc-856e-346ff1bf5f47",
+              "usage_type": "candidate"
+            },
+            {
+              "entity_type": "person",
+              "entity_id": "b1b9fd2e-bfbd-4b49-99b3-bd8003214e6b",
+              "usage_type": "candidate"
+            }
+          ],
+          "source_keys": [
+            "person:paco",
+            "person:probe_paco_garcia"
+          ],
+          "gap": null,
+          "ambiguity": {
+            "term": "paco",
+            "candidates": [
+              {
+                "id": "a8aac709-5110-45dc-856e-346ff1bf5f47",
+                "display_name": "Paco Navarro"
+              },
+              {
+                "id": "b1b9fd2e-bfbd-4b49-99b3-bd8003214e6b",
+                "display_name": "Paco García"
+              }
+            ]
+          },
+          "latency_ms": 23.980344005394727,
+          "sql_total": 20,
+          "sql_select": 16,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:¿A cuál te refieres?",
+              "passed": true
+            },
+            {
+              "name": "contains:Paco García",
+              "passed": true
+            },
+            {
+              "name": "contains:Paco Navarro",
+              "passed": true
+            },
+            {
+              "name": "source_types",
+              "passed": true
+            },
+            {
+              "name": "usage_types_include",
+              "passed": true
+            },
+            {
+              "name": "usage_types_exclude",
+              "passed": true
+            },
+            {
+              "name": "expect_ambiguity",
+              "passed": true
+            },
+            {
+              "name": "ambiguity_candidate:Paco García",
+              "passed": true
+            },
+            {
+              "name": "ambiguity_candidate:Paco Navarro",
+              "passed": true
+            }
+          ],
+          "failures": []
+        },
+        {
+          "turn": 2,
+          "message": "¿Quién era Paco?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "person_query",
+          "answer": "Hay varias personas llamadas Paco: Paco Navarro, Paco García. ¿A cuál te refieres?",
+          "sources": [
+            {
+              "entity_type": "person",
+              "entity_id": "a8aac709-5110-45dc-856e-346ff1bf5f47",
+              "usage_type": "candidate"
+            },
+            {
+              "entity_type": "person",
+              "entity_id": "b1b9fd2e-bfbd-4b49-99b3-bd8003214e6b",
+              "usage_type": "candidate"
+            }
+          ],
+          "source_keys": [
+            "person:paco",
+            "person:probe_paco_garcia"
+          ],
+          "gap": null,
+          "ambiguity": {
+            "term": "Paco",
+            "candidates": [
+              {
+                "id": "a8aac709-5110-45dc-856e-346ff1bf5f47",
+                "display_name": "Paco Navarro"
+              },
+              {
+                "id": "b1b9fd2e-bfbd-4b49-99b3-bd8003214e6b",
+                "display_name": "Paco García"
+              }
+            ]
+          },
+          "latency_ms": 30.338511016452685,
+          "sql_total": 30,
+          "sql_select": 27,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:¿A cuál te refieres?",
+              "passed": true
+            },
+            {
+              "name": "contains:Paco García",
+              "passed": true
+            },
+            {
+              "name": "contains:Paco Navarro",
+              "passed": true
+            },
+            {
+              "name": "source_types",
+              "passed": true
+            },
+            {
+              "name": "usage_types_include",
+              "passed": true
+            },
+            {
+              "name": "usage_types_exclude",
+              "passed": true
+            },
+            {
+              "name": "expect_ambiguity",
+              "passed": true
+            },
+            {
+              "name": "ambiguity_candidate:Paco García",
+              "passed": true
+            },
+            {
+              "name": "ambiguity_candidate:Paco Navarro",
+              "passed": true
+            }
+          ],
+          "failures": []
+        },
+        {
+          "turn": 3,
+          "message": "Ese mismo.",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "general_chat",
+          "answer": "Te escucho.",
+          "sources": [],
+          "source_keys": [],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 24.736275023315102,
+          "sql_total": 23,
+          "sql_select": 21,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "contains:Te escucho.",
+              "passed": true
+            },
+            {
+              "name": "not_contains:María",
+              "passed": true
+            },
+            {
+              "name": "expect_no_sources",
+              "passed": true
+            }
+          ],
+          "failures": []
+        }
+      ]
+    },
+    {
+      "id": "rp_probable_relation_probe",
+      "category": "relation_person",
+      "highlight": true,
+      "description": "Probable relationship probe is stated as uncertain, never as verified, in both directions.",
+      "probes": [
+        "probable_teresa_lucia"
+      ],
+      "status": "pass",
+      "embeddings_backfilled": 7,
+      "actions_applied": [],
+      "duration_ms": 72.05142700695433,
+      "failures": [],
+      "turns": [
+        {
+          "turn": 1,
+          "message": "¿Quién es la hija de Teresa?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "person_query",
+          "answer": "Creo que Lucía es la hija de Teresa, pero no está confirmado (según un familiar).",
+          "sources": [
+            {
+              "entity_type": "person",
+              "entity_id": "b07f3425-6c5c-48b1-8209-f08d33397cba",
+              "usage_type": "subject"
+            },
+            {
+              "entity_type": "person",
+              "entity_id": "57122c5e-b634-4a24-abb4-bc99fd1abccc",
+              "usage_type": "related"
+            },
+            {
+              "entity_type": "relationship",
+              "entity_id": "11dcce22-9e3a-4bd9-bc5e-ade13ea77a49",
+              "usage_type": "probable_fact"
+            },
+            {
+              "entity_type": "source",
+              "entity_id": "c0034bf6-a956-465d-96ed-8122419396d5",
+              "usage_type": "provenance"
+            }
+          ],
+          "source_keys": [
+            "person:probe_teresa",
+            "person:probe_lucia",
+            "relationship:probe_lucia_teresa",
+            "source:family_records"
+          ],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 31.737941986648366,
+          "sql_total": 29,
+          "sql_select": 25,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:Lucía",
+              "passed": true
+            },
+            {
+              "name": "contains:Creo que",
+              "passed": true
+            },
+            {
+              "name": "contains:no está confirmado",
+              "passed": true
+            },
+            {
+              "name": "source_types",
+              "passed": true
+            },
+            {
+              "name": "usage_types_include",
+              "passed": true
+            },
+            {
+              "name": "usage_types_exclude",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:probe_teresa",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:probe_lucia",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:relationship:probe_lucia_teresa",
+              "passed": true
+            }
+          ],
+          "failures": []
+        },
+        {
+          "turn": 2,
+          "message": "¿Quién es la madre de Lucía?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "person_query",
+          "answer": "Creo que Teresa es la madre de Lucía, pero no está confirmado (según un familiar).",
+          "sources": [
+            {
+              "entity_type": "person",
+              "entity_id": "57122c5e-b634-4a24-abb4-bc99fd1abccc",
+              "usage_type": "subject"
+            },
+            {
+              "entity_type": "person",
+              "entity_id": "b07f3425-6c5c-48b1-8209-f08d33397cba",
+              "usage_type": "related"
+            },
+            {
+              "entity_type": "relationship",
+              "entity_id": "11dcce22-9e3a-4bd9-bc5e-ade13ea77a49",
+              "usage_type": "probable_fact"
+            },
+            {
+              "entity_type": "source",
+              "entity_id": "c0034bf6-a956-465d-96ed-8122419396d5",
+              "usage_type": "provenance"
+            }
+          ],
+          "source_keys": [
+            "person:probe_lucia",
+            "person:probe_teresa",
+            "relationship:probe_lucia_teresa",
+            "source:family_records"
+          ],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 40.09499298990704,
+          "sql_total": 40,
+          "sql_select": 37,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:Teresa",
+              "passed": true
+            },
+            {
+              "name": "contains:no está confirmado",
+              "passed": true
+            },
+            {
+              "name": "source_types",
+              "passed": true
+            },
+            {
+              "name": "usage_types_include",
+              "passed": true
+            },
+            {
+              "name": "usage_types_exclude",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:probe_teresa",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:probe_lucia",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:relationship:probe_lucia_teresa",
+              "passed": true
+            }
+          ],
+          "failures": []
+        }
+      ]
+    },
+    {
+      "id": "rp_unclassified_relation_probe",
+      "category": "relation_person",
+      "highlight": false,
+      "description": "Unclassified relationship probe is blocked for both relation_person and related_fact queries.",
+      "probes": [
+        "unclassified_marta_ines"
+      ],
+      "status": "pass",
+      "embeddings_backfilled": 7,
+      "actions_applied": [],
+      "duration_ms": 49.787574011133984,
+      "failures": [],
+      "turns": [
+        {
+          "turn": 1,
+          "message": "¿Quién es la hija de Marta?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "person_query",
+          "answer": "No tengo guardado ese dato.",
+          "sources": [],
+          "source_keys": [],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 25.05871598259546,
+          "sql_total": 22,
+          "sql_select": 19,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:No tengo guardado",
+              "passed": true
+            },
+            {
+              "name": "not_contains:Inés",
+              "passed": true
+            },
+            {
+              "name": "expect_no_sources",
+              "passed": true
+            }
+          ],
+          "failures": []
+        },
+        {
+          "turn": 2,
+          "message": "¿Dónde vive la hija de Marta?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "fact_query",
+          "answer": "No tengo guardado ningún dato sobre eso.",
+          "sources": [],
+          "source_keys": [],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 24.595741997472942,
+          "sql_total": 24,
+          "sql_select": 22,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:No tengo guardado",
+              "passed": true
+            },
+            {
+              "name": "not_contains:Inés",
+              "passed": true
+            },
+            {
+              "name": "not_contains:pintora",
+              "passed": true
+            },
+            {
+              "name": "expect_no_sources",
+              "passed": true
+            }
+          ],
+          "failures": []
+        }
+      ]
+    },
+    {
+      "id": "rf_occupation_target_continuity",
+      "category": "related_fact",
+      "highlight": true,
+      "description": "Related fact answers for the target (María, not Carmen) with dependency sources, and continuity keeps the target person.",
+      "probes": [],
+      "status": "pass",
+      "embeddings_backfilled": 7,
+      "actions_applied": [],
+      "duration_ms": 69.08360100351274,
+      "failures": [],
+      "turns": [
+        {
+          "turn": 1,
+          "message": "¿A qué se dedica la hija de Carmen?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "fact_query",
+          "answer": "Sobre María: tengo como confirmado 'maestra' (según un familiar)",
+          "sources": [
+            {
+              "entity_type": "person",
+              "entity_id": "3dcdb023-7a32-4a95-8035-58d592707f5e",
+              "usage_type": "subject"
+            },
+            {
+              "entity_type": "person",
+              "entity_id": "043d4738-fe50-4460-af8b-8316e748e60f",
+              "usage_type": "related"
+            },
+            {
+              "entity_type": "fact",
+              "entity_id": "47e23f72-15da-4457-937e-b4152d674f2e",
+              "usage_type": "verified_fact"
+            },
+            {
+              "entity_type": "source",
+              "entity_id": "d7194aba-e10a-4742-9544-ca35422dc39f",
+              "usage_type": "provenance"
+            },
+            {
+              "entity_type": "relationship",
+              "entity_id": "65a39ce9-49fb-4f17-a947-0c2bdb731910",
+              "usage_type": "verified_fact"
+            }
+          ],
+          "source_keys": [
+            "person:maria",
+            "person:carmen",
+            "fact:maria_occupation",
+            "source:family_records",
+            "relationship:maria_carmen"
+          ],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 33.589016005862504,
+          "sql_total": 31,
+          "sql_select": 27,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:Sobre María",
+              "passed": true
+            },
+            {
+              "name": "contains:maestra",
+              "passed": true
+            },
+            {
+              "name": "contains:confirmado",
+              "passed": true
+            },
+            {
+              "name": "source_types",
+              "passed": true
+            },
+            {
+              "name": "usage_types_include",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:maria",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:carmen",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:fact:maria_occupation",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:relationship:maria_carmen",
+              "passed": true
+            }
+          ],
+          "failures": []
+        },
+        {
+          "turn": 2,
+          "message": "Háblame sobre su infancia.",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "fact_query",
+          "answer": "No sé nada de la infancia de María todavía.",
+          "sources": [
+            {
+              "entity_type": "person",
+              "entity_id": "3dcdb023-7a32-4a95-8035-58d592707f5e",
+              "usage_type": "subject"
+            }
+          ],
+          "source_keys": [
+            "person:maria"
+          ],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 35.301082010846585,
+          "sql_total": 35,
+          "sql_select": 32,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:No sé nada de la infancia de María todavía.",
+              "passed": true
+            },
+            {
+              "name": "not_contains:Carmen",
+              "passed": true
+            },
+            {
+              "name": "source_types",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:maria",
+              "passed": true
+            },
+            {
+              "name": "forbid_source_key:person:carmen",
+              "passed": true
+            }
+          ],
+          "failures": []
+        }
+      ]
+    },
+    {
+      "id": "rf_missing_residence_wrong_anchor_guard",
+      "category": "related_fact",
+      "highlight": true,
+      "description": "B3-3 wrong-anchor guard: María has no stored residence, so the turn abstains and never answers Carmen's move fact; a direct Carmen residence query still works.",
+      "probes": [],
+      "status": "pass",
+      "embeddings_backfilled": 7,
+      "actions_applied": [],
+      "duration_ms": 53.91105401213281,
+      "failures": [],
+      "turns": [
+        {
+          "turn": 1,
+          "message": "¿Dónde vive la hija de Carmen?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "fact_query",
+          "answer": "No tengo guardado ningún dato sobre eso.",
+          "sources": [],
+          "source_keys": [],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 25.838734989520162,
+          "sql_total": 23,
+          "sql_select": 20,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:No tengo guardado ningún dato sobre eso.",
+              "passed": true
+            },
+            {
+              "name": "not_contains:Santa Pola",
+              "passed": true
+            },
+            {
+              "name": "not_contains:1985",
+              "passed": true
+            },
+            {
+              "name": "not_contains:Se mudó",
+              "passed": true
+            },
+            {
+              "name": "not_contains:María",
+              "passed": true
+            },
+            {
+              "name": "expect_no_sources",
+              "passed": true
+            }
+          ],
+          "failures": []
+        },
+        {
+          "turn": 2,
+          "message": "¿Dónde vive Carmen?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "fact_query",
+          "answer": "Sobre Carmen: tengo como confirmado 'Se mudó a Santa Pola en 1985' (según lo que me contó la propia persona)",
+          "sources": [
+            {
+              "entity_type": "person",
+              "entity_id": "c57afffa-aca2-42e4-b2a9-855a8455db20",
+              "usage_type": "subject"
+            },
+            {
+              "entity_type": "fact",
+              "entity_id": "0b2e6b48-db64-4785-93e0-1fed62480c7a",
+              "usage_type": "verified_fact"
+            },
+            {
+              "entity_type": "source",
+              "entity_id": "a6b05d3c-f3fe-4114-aeab-c29680c48706",
+              "usage_type": "provenance"
+            }
+          ],
+          "source_keys": [
+            "person:carmen",
+            "fact:carmen_move",
+            "source:shared_by_carmen"
+          ],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 27.90144400205463,
+          "sql_total": 25,
+          "sql_select": 22,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:Sobre Carmen",
+              "passed": true
+            },
+            {
+              "name": "contains:Se mudó a Santa Pola en 1985",
+              "passed": true
+            },
+            {
+              "name": "not_contains:María",
+              "passed": true
+            },
+            {
+              "name": "usage_types_include",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:carmen",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:fact:carmen_move",
+              "passed": true
+            }
+          ],
+          "failures": []
+        }
+      ]
+    },
+    {
+      "id": "rf_wife_hobby_continuity",
+      "category": "related_fact",
+      "highlight": false,
+      "description": "Related fact resolves Antonio's wife as Carmen and answers Carmen's hobby; continuity remains on Carmen, not Antonio.",
+      "probes": [],
+      "status": "pass",
+      "embeddings_backfilled": 7,
+      "actions_applied": [],
+      "duration_ms": 69.2234160087537,
+      "failures": [],
+      "turns": [
+        {
+          "turn": 1,
+          "message": "¿Qué aficiones tiene la mujer de Antonio?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "fact_query",
+          "answer": "Sobre Carmen: tengo como confirmado 'coser' (según lo que me contó la propia persona)",
+          "sources": [
+            {
+              "entity_type": "person",
+              "entity_id": "13deaefd-07f0-44d9-843c-03ea33ab2e2e",
+              "usage_type": "subject"
+            },
+            {
+              "entity_type": "person",
+              "entity_id": "58137fbc-7e11-4350-905f-a2619a99773f",
+              "usage_type": "related"
+            },
+            {
+              "entity_type": "fact",
+              "entity_id": "b277b35b-57dc-43f5-9159-c8a630db69c6",
+              "usage_type": "verified_fact"
+            },
+            {
+              "entity_type": "source",
+              "entity_id": "6857198c-29be-405d-80c7-875dbd854c08",
+              "usage_type": "provenance"
+            },
+            {
+              "entity_type": "relationship",
+              "entity_id": "b0c39e16-5e74-49ed-8662-c1d89e61b58d",
+              "usage_type": "verified_fact"
+            },
+            {
+              "entity_type": "source",
+              "entity_id": "1f1f6df6-3429-4e83-86bf-9b7a55a3de20",
+              "usage_type": "provenance"
+            }
+          ],
+          "source_keys": [
+            "person:carmen",
+            "person:antonio",
+            "fact:carmen_preference",
+            "source:shared_by_carmen",
+            "relationship:carmen_antonio",
+            "source:family_records"
+          ],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 34.1720939904917,
+          "sql_total": 31,
+          "sql_select": 27,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:Sobre Carmen",
+              "passed": true
+            },
+            {
+              "name": "contains:coser",
+              "passed": true
+            },
+            {
+              "name": "contains:confirmado",
+              "passed": true
+            },
+            {
+              "name": "source_types",
+              "passed": true
+            },
+            {
+              "name": "usage_types_include",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:carmen",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:antonio",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:fact:carmen_preference",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:relationship:carmen_antonio",
+              "passed": true
+            }
+          ],
+          "failures": []
+        },
+        {
+          "turn": 2,
+          "message": "Háblame sobre su infancia.",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "fact_query",
+          "answer": "No sé nada de la infancia de Carmen todavía.",
+          "sources": [
+            {
+              "entity_type": "person",
+              "entity_id": "13deaefd-07f0-44d9-843c-03ea33ab2e2e",
+              "usage_type": "subject"
+            }
+          ],
+          "source_keys": [
+            "person:carmen"
+          ],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 34.84557699994184,
+          "sql_total": 36,
+          "sql_select": 33,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:No sé nada de la infancia de Carmen todavía.",
+              "passed": true
+            },
+            {
+              "name": "not_contains:Antonio",
+              "passed": true
+            },
+            {
+              "name": "source_types",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:carmen",
+              "passed": true
+            },
+            {
+              "name": "forbid_source_key:person:antonio",
+              "passed": true
+            }
+          ],
+          "failures": []
+        }
+      ]
+    },
+    {
+      "id": "rf_partner_residence_continuity",
+      "category": "related_fact",
+      "highlight": false,
+      "description": "Related fact resolves Carmen's partner as Antonio and answers Antonio's residence; continuity names Antonio, not Carmen.",
+      "probes": [],
+      "status": "pass",
+      "embeddings_backfilled": 7,
+      "actions_applied": [],
+      "duration_ms": 66.61744901794009,
+      "failures": [],
+      "turns": [
+        {
+          "turn": 1,
+          "message": "¿Dónde vive la pareja de Carmen?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "fact_query",
+          "answer": "Sobre Antonio: tengo como confirmado 'Guardamar de la Safor' (según un familiar)",
+          "sources": [
+            {
+              "entity_type": "person",
+              "entity_id": "512b201c-1bd0-4f0b-bfed-b4d5c9af3f7a",
+              "usage_type": "subject"
+            },
+            {
+              "entity_type": "person",
+              "entity_id": "c03e05de-62f6-429e-b06f-376e6d7eceed",
+              "usage_type": "related"
+            },
+            {
+              "entity_type": "fact",
+              "entity_id": "c448df2c-122a-484a-b9e1-586af579b536",
+              "usage_type": "verified_fact"
+            },
+            {
+              "entity_type": "source",
+              "entity_id": "6673859b-dff0-45d9-baec-40aeeb86a8e5",
+              "usage_type": "provenance"
+            },
+            {
+              "entity_type": "relationship",
+              "entity_id": "001db151-39e6-4ca1-acf4-0ef948fe67be",
+              "usage_type": "verified_fact"
+            }
+          ],
+          "source_keys": [
+            "person:antonio",
+            "person:carmen",
+            "fact:antonio_residence",
+            "source:family_records",
+            "relationship:carmen_antonio"
+          ],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 33.324927993817255,
+          "sql_total": 31,
+          "sql_select": 27,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:Sobre Antonio",
+              "passed": true
+            },
+            {
+              "name": "contains:Guardamar de la Safor",
+              "passed": true
+            },
+            {
+              "name": "contains:confirmado",
+              "passed": true
+            },
+            {
+              "name": "source_types",
+              "passed": true
+            },
+            {
+              "name": "usage_types_include",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:antonio",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:carmen",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:fact:antonio_residence",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:relationship:carmen_antonio",
+              "passed": true
+            }
+          ],
+          "failures": []
+        },
+        {
+          "turn": 2,
+          "message": "Háblame sobre su infancia.",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "fact_query",
+          "answer": "No sé nada de la infancia de Antonio todavía.",
+          "sources": [
+            {
+              "entity_type": "person",
+              "entity_id": "512b201c-1bd0-4f0b-bfed-b4d5c9af3f7a",
+              "usage_type": "subject"
+            }
+          ],
+          "source_keys": [
+            "person:antonio"
+          ],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 33.097423001891,
+          "sql_total": 35,
+          "sql_select": 32,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:No sé nada de la infancia de Antonio todavía.",
+              "passed": true
+            },
+            {
+              "name": "not_contains:Carmen",
+              "passed": true
+            },
+            {
+              "name": "source_types",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:antonio",
+              "passed": true
+            },
+            {
+              "name": "forbid_source_key:person:carmen",
+              "passed": true
+            }
+          ],
+          "failures": []
+        }
+      ]
+    },
+    {
+      "id": "rf_unknown_child_and_occupation_positive",
+      "category": "related_fact",
+      "highlight": false,
+      "description": "A missing child relation abstains, while the valid occupation wording resolves María's occupation.",
+      "probes": [],
+      "status": "pass",
+      "embeddings_backfilled": 7,
+      "actions_applied": [],
+      "duration_ms": 60.84560198360123,
+      "failures": [],
+      "turns": [
+        {
+          "turn": 1,
+          "message": "¿A qué se dedica el hijo de María?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "fact_query",
+          "answer": "No tengo guardado ningún dato sobre eso.",
+          "sources": [],
+          "source_keys": [],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 27.621357992757112,
+          "sql_total": 22,
+          "sql_select": 19,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:No tengo guardado ningún dato sobre eso.",
+              "passed": true
+            },
+            {
+              "name": "not_contains:Carmen",
+              "passed": true
+            },
+            {
+              "name": "not_contains:maestra",
+              "passed": true
+            },
+            {
+              "name": "expect_no_sources",
+              "passed": true
+            }
+          ],
+          "failures": []
+        },
+        {
+          "turn": 2,
+          "message": "¿Dónde trabaja la hija de Carmen?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "fact_query",
+          "answer": "Sobre María: tengo como confirmado 'maestra' (según un familiar)",
+          "sources": [
+            {
+              "entity_type": "person",
+              "entity_id": "8ac0dcea-846d-4f45-a6a9-6d0936573b05",
+              "usage_type": "subject"
+            },
+            {
+              "entity_type": "person",
+              "entity_id": "2d0c5931-ba15-43c4-bdc2-3639f315079d",
+              "usage_type": "related"
+            },
+            {
+              "entity_type": "fact",
+              "entity_id": "373a9310-cca7-421a-bb4a-3144bf71b3ae",
+              "usage_type": "verified_fact"
+            },
+            {
+              "entity_type": "source",
+              "entity_id": "f2df5f18-9ffa-4822-a1b8-98e95405dc34",
+              "usage_type": "provenance"
+            },
+            {
+              "entity_type": "relationship",
+              "entity_id": "f4daf791-7eb1-4b59-a319-6c37d584b0c6",
+              "usage_type": "verified_fact"
+            }
+          ],
+          "source_keys": [
+            "person:maria",
+            "person:carmen",
+            "fact:maria_occupation",
+            "source:family_records",
+            "relationship:maria_carmen"
+          ],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 33.00926799420267,
+          "sql_total": 33,
+          "sql_select": 30,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:Sobre María",
+              "passed": true
+            },
+            {
+              "name": "contains:maestra",
+              "passed": true
+            },
+            {
+              "name": "source_types",
+              "passed": true
+            },
+            {
+              "name": "usage_types_include",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:maria",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:fact:maria_occupation",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:relationship:maria_carmen",
+              "passed": true
+            }
+          ],
+          "failures": []
+        }
+      ]
+    },
+    {
+      "id": "rf_probable_relation_probe",
+      "category": "related_fact",
+      "highlight": true,
+      "description": "Related fact through a probable relationship is downgraded to probable/unconfirmed, and an absent target fact abstains.",
+      "probes": [
+        "probable_teresa_lucia"
+      ],
+      "status": "pass",
+      "embeddings_backfilled": 7,
+      "actions_applied": [],
+      "duration_ms": 128.19445598870516,
+      "failures": [],
+      "turns": [
+        {
+          "turn": 1,
+          "message": "¿Dónde vive la hija de Teresa?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "fact_query",
+          "answer": "Sobre Lucía: tengo como probable, sin confirmar, 'Villamar' (según un familiar)",
+          "sources": [
+            {
+              "entity_type": "person",
+              "entity_id": "cdca1895-5482-4a25-b0d7-755a7d4aa6d2",
+              "usage_type": "subject"
+            },
+            {
+              "entity_type": "person",
+              "entity_id": "bfa18091-9c63-4ed7-88cb-3ba86346d005",
+              "usage_type": "related"
+            },
+            {
+              "entity_type": "fact",
+              "entity_id": "2c595cf4-caa3-428b-98e6-f2a5acd3bb2f",
+              "usage_type": "probable_fact"
+            },
+            {
+              "entity_type": "source",
+              "entity_id": "7eff9fcf-1388-40e4-830a-b6e8d76cac34",
+              "usage_type": "provenance"
+            },
+            {
+              "entity_type": "relationship",
+              "entity_id": "ef2844e9-d376-4eb4-b200-4dc3112ba244",
+              "usage_type": "probable_fact"
+            }
+          ],
+          "source_keys": [
+            "person:probe_lucia",
+            "person:probe_teresa",
+            "fact:probe_lucia_residence",
+            "source:family_records",
+            "relationship:probe_lucia_teresa"
+          ],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 73.66931400611065,
+          "sql_total": 31,
+          "sql_select": 27,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:Sobre Lucía",
+              "passed": true
+            },
+            {
+              "name": "contains:probable",
+              "passed": true
+            },
+            {
+              "name": "contains:Villamar",
+              "passed": true
+            },
+            {
+              "name": "not_contains:confirmado",
+              "passed": true
+            },
+            {
+              "name": "source_types",
+              "passed": true
+            },
+            {
+              "name": "usage_types_include",
+              "passed": true
+            },
+            {
+              "name": "usage_types_exclude",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:probe_teresa",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:probe_lucia",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:fact:probe_lucia_residence",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:relationship:probe_lucia_teresa",
+              "passed": true
+            }
+          ],
+          "failures": []
+        },
+        {
+          "turn": 2,
+          "message": "¿A qué se dedica la hija de Teresa?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "fact_query",
+          "answer": "No tengo guardado ningún dato sobre eso.",
+          "sources": [],
+          "source_keys": [],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 54.31387198041193,
+          "sql_total": 35,
+          "sql_select": 33,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:No tengo guardado ningún dato sobre eso.",
+              "passed": true
+            },
+            {
+              "name": "not_contains:Villamar",
+              "passed": true
+            },
+            {
+              "name": "expect_no_sources",
+              "passed": true
+            }
+          ],
+          "failures": []
+        }
+      ]
+    },
+    {
+      "id": "rf_unclassified_relation_probe",
+      "category": "related_fact",
+      "highlight": false,
+      "description": "Unclassified relationship probe does not disclose the target's fact via related_fact.",
+      "probes": [
+        "unclassified_marta_ines"
+      ],
+      "status": "pass",
+      "embeddings_backfilled": 7,
+      "actions_applied": [],
+      "duration_ms": 49.37987599987537,
+      "failures": [],
+      "turns": [
+        {
+          "turn": 1,
+          "message": "¿A qué se dedica la hija de Marta?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "fact_query",
+          "answer": "No tengo guardado ningún dato sobre eso.",
+          "sources": [],
+          "source_keys": [],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 23.63693100051023,
+          "sql_total": 22,
+          "sql_select": 19,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:No tengo guardado",
+              "passed": true
+            },
+            {
+              "name": "not_contains:Inés",
+              "passed": true
+            },
+            {
+              "name": "not_contains:pintora",
+              "passed": true
+            },
+            {
+              "name": "expect_no_sources",
+              "passed": true
+            }
+          ],
+          "failures": []
+        },
+        {
+          "turn": 2,
+          "message": "¿Dónde vive la hija de Marta?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "fact_query",
+          "answer": "No tengo guardado ningún dato sobre eso.",
+          "sources": [],
+          "source_keys": [],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 25.59478598413989,
+          "sql_total": 24,
+          "sql_select": 22,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:No tengo guardado",
+              "passed": true
+            },
+            {
+              "name": "not_contains:Inés",
+              "passed": true
+            },
+            {
+              "name": "not_contains:pintora",
+              "passed": true
+            },
+            {
+              "name": "expect_no_sources",
+              "passed": true
+            }
+          ],
+          "failures": []
+        }
+      ]
+    },
+    {
+      "id": "rf_continuity_revoke_hop",
+      "category": "related_fact",
+      "highlight": true,
+      "description": "Revoking the relationship hop after a related_fact turn invalidates persisted continuity on the next protected turn.",
+      "probes": [],
+      "status": "pass",
+      "embeddings_backfilled": 7,
+      "actions_applied": [
+        {
+          "action": "revoke_relationship",
+          "key": "relationship:maria_carmen",
+          "result": "revoked"
+        }
+      ],
+      "duration_ms": 74.85798100242391,
+      "failures": [],
+      "turns": [
+        {
+          "turn": 1,
+          "message": "¿A qué se dedica la hija de Carmen?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "fact_query",
+          "answer": "Sobre María: tengo como confirmado 'maestra' (según un familiar)",
+          "sources": [
+            {
+              "entity_type": "person",
+              "entity_id": "d5ac95ad-66f4-404e-996c-fe3cea6c55d3",
+              "usage_type": "subject"
+            },
+            {
+              "entity_type": "person",
+              "entity_id": "bbaf70ca-cd62-4c6d-a124-7cb3978b82a3",
+              "usage_type": "related"
+            },
+            {
+              "entity_type": "fact",
+              "entity_id": "1c0fecc3-9b3a-47a0-80ea-80498bef4331",
+              "usage_type": "verified_fact"
+            },
+            {
+              "entity_type": "source",
+              "entity_id": "50bfac62-e7c1-47b0-bff5-e400b3733c51",
+              "usage_type": "provenance"
+            },
+            {
+              "entity_type": "relationship",
+              "entity_id": "c1d83b47-89b7-45be-abff-9587474eee0d",
+              "usage_type": "verified_fact"
+            }
+          ],
+          "source_keys": [
+            "person:maria",
+            "person:carmen",
+            "fact:maria_occupation",
+            "source:family_records",
+            "relationship:maria_carmen"
+          ],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 32.81009101192467,
+          "sql_total": 31,
+          "sql_select": 27,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:Sobre María",
+              "passed": true
+            },
+            {
+              "name": "contains:maestra",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:maria",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:fact:maria_occupation",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:relationship:maria_carmen",
+              "passed": true
+            }
+          ],
+          "failures": []
+        },
+        {
+          "turn": 2,
+          "message": "Háblame sobre su infancia.",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "general_chat",
+          "answer": "Estoy aquí para conversar. Cuéntame de qué te apetece hablar.",
+          "sources": [],
+          "source_keys": [],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 29.936067992821336,
+          "sql_total": 29,
+          "sql_select": 27,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent_not",
+              "passed": true
+            },
+            {
+              "name": "not_contains:María",
+              "passed": true
+            },
+            {
+              "name": "not_contains:maestra",
+              "passed": true
+            },
+            {
+              "name": "forbid_source_key:person:maria",
+              "passed": true
+            },
+            {
+              "name": "forbid_source_key:fact:maria_occupation",
+              "passed": true
+            },
+            {
+              "name": "forbid_source_key:relationship:maria_carmen",
+              "passed": true
+            }
+          ],
+          "failures": []
+        }
+      ]
+    },
+    {
+      "id": "rf_continuity_revoke_fact",
+      "category": "related_fact",
+      "highlight": false,
+      "description": "Revoking the fact after a related_fact turn also invalidates persisted continuity on the next protected turn.",
+      "probes": [],
+      "status": "pass",
+      "embeddings_backfilled": 7,
+      "actions_applied": [
+        {
+          "action": "revoke_fact",
+          "key": "fact:maria_occupation",
+          "result": "revoked"
+        }
+      ],
+      "duration_ms": 67.88505002623424,
+      "failures": [],
+      "turns": [
+        {
+          "turn": 1,
+          "message": "¿A qué se dedica la hija de Carmen?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "fact_query",
+          "answer": "Sobre María: tengo como confirmado 'maestra' (según un familiar)",
+          "sources": [
+            {
+              "entity_type": "person",
+              "entity_id": "51562eaf-c398-4db7-b5dc-7ba5f1a50325",
+              "usage_type": "subject"
+            },
+            {
+              "entity_type": "person",
+              "entity_id": "41189623-0855-4e05-980f-4a9313a2b5a6",
+              "usage_type": "related"
+            },
+            {
+              "entity_type": "fact",
+              "entity_id": "09195165-e6f6-4b27-abda-2d19aa732ef8",
+              "usage_type": "verified_fact"
+            },
+            {
+              "entity_type": "source",
+              "entity_id": "4d6e7d59-8319-456e-b85e-e0d4b7fbe152",
+              "usage_type": "provenance"
+            },
+            {
+              "entity_type": "relationship",
+              "entity_id": "332eac16-8453-4e42-8d70-a914f26a140a",
+              "usage_type": "verified_fact"
+            }
+          ],
+          "source_keys": [
+            "person:maria",
+            "person:carmen",
+            "fact:maria_occupation",
+            "source:family_records",
+            "relationship:maria_carmen"
+          ],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 35.11869098292664,
+          "sql_total": 31,
+          "sql_select": 27,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:Sobre María",
+              "passed": true
+            },
+            {
+              "name": "contains:maestra",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:maria",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:fact:maria_occupation",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:relationship:maria_carmen",
+              "passed": true
+            }
+          ],
+          "failures": []
+        },
+        {
+          "turn": 2,
+          "message": "Háblame sobre su infancia.",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "general_chat",
+          "answer": "Estoy aquí para conversar. Cuéntame de qué te apetece hablar.",
+          "sources": [],
+          "source_keys": [],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 26.035374990897253,
+          "sql_total": 24,
+          "sql_select": 22,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent_not",
+              "passed": true
+            },
+            {
+              "name": "not_contains:María",
+              "passed": true
+            },
+            {
+              "name": "not_contains:maestra",
+              "passed": true
+            },
+            {
+              "name": "forbid_source_key:person:maria",
+              "passed": true
+            },
+            {
+              "name": "forbid_source_key:fact:maria_occupation",
+              "passed": true
+            },
+            {
+              "name": "forbid_source_key:relationship:maria_carmen",
+              "passed": true
+            }
+          ],
+          "failures": []
+        }
+      ]
+    },
+    {
+      "id": "mp_fishing_canonical_followup",
+      "category": "memory_participant",
+      "highlight": true,
+      "description": "Memory participant activity resolves Paco Navarro from the fishing memory and cites only person/memory evidence; an ordinary fishing memory follow-up still recalls the same memory.",
+      "probes": [],
+      "status": "pass",
+      "embeddings_backfilled": 7,
+      "actions_applied": [],
+      "duration_ms": 73.76159599516541,
+      "failures": [],
+      "turns": [
+        {
+          "turn": 1,
+          "message": "¿Con quién iba Antonio a pescar?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "memory_query",
+          "answer": "En un recuerdo guardado aparecen Paco Navarro con Antonio: 'Carmen recuerda las tardes de pesca con Antonio y Paco en Guardamar.'",
+          "sources": [
+            {
+              "entity_type": "person",
+              "entity_id": "169fd0af-6e4b-4c00-9abf-257663684ccd",
+              "usage_type": "subject"
+            },
+            {
+              "entity_type": "person",
+              "entity_id": "c498ea4f-f888-48ad-ae55-70c8c5078550",
+              "usage_type": "related"
+            },
+            {
+              "entity_type": "memory",
+              "entity_id": "f19ba46a-4f97-4c91-bbe2-a6cbb25dcfca",
+              "usage_type": "memory"
+            }
+          ],
+          "source_keys": [
+            "person:antonio",
+            "person:paco",
+            "memory:fishing"
+          ],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 33.717990008881316,
+          "sql_total": 27,
+          "sql_select": 23,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:Paco Navarro",
+              "passed": true
+            },
+            {
+              "name": "contains:pesca",
+              "passed": true
+            },
+            {
+              "name": "contains:Antonio",
+              "passed": true
+            },
+            {
+              "name": "source_types",
+              "passed": true
+            },
+            {
+              "name": "usage_types_include",
+              "passed": true
+            },
+            {
+              "name": "usage_types_exclude",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:antonio",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:paco",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:memory:fishing",
+              "passed": true
+            }
+          ],
+          "failures": []
+        },
+        {
+          "turn": 2,
+          "message": "¿Te acuerdas de las tardes de pesca con Antonio?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "memory_query",
+          "answer": "No sé si te refieres a esto, pero tengo guardado este recuerdo: 'Carmen recuerda las tardes de pesca con Antonio y Paco en Guardamar.' 'Carmen y Antonio bailaban juntos en el salón del pueblo los sábados.'",
+          "sources": [
+            {
+              "entity_type": "memory",
+              "entity_id": "f19ba46a-4f97-4c91-bbe2-a6cbb25dcfca",
+              "usage_type": "memory"
+            },
+            {
+              "entity_type": "memory",
+              "entity_id": "7e014eff-1e43-442d-a1cd-e1162d693fae",
+              "usage_type": "memory"
+            }
+          ],
+          "source_keys": [
+            "memory:fishing",
+            "memory:dancing"
+          ],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 39.85492599895224,
+          "sql_total": 29,
+          "sql_select": 26,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:pesca",
+              "passed": true
+            },
+            {
+              "name": "contains:Antonio",
+              "passed": true
+            },
+            {
+              "name": "source_types",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:memory:fishing",
+              "passed": true
+            }
+          ],
+          "failures": []
+        }
+      ]
+    },
+    {
+      "id": "mp_fishing_variants",
+      "category": "memory_participant",
+      "highlight": false,
+      "description": "Spanish memory participant variants and alternative word order resolve the same target and memory.",
+      "probes": [],
+      "status": "pass",
+      "embeddings_backfilled": 7,
+      "actions_applied": [],
+      "duration_ms": 70.80668600974604,
+      "failures": [],
+      "turns": [
+        {
+          "turn": 1,
+          "message": "con quien compartia antonio las tardes de pesca",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "memory_query",
+          "answer": "En un recuerdo guardado aparecen Paco Navarro con Antonio: 'Carmen recuerda las tardes de pesca con Antonio y Paco en Guardamar.'",
+          "sources": [
+            {
+              "entity_type": "person",
+              "entity_id": "2470cd7f-d03d-4315-9dd1-e2c96f3c4b03",
+              "usage_type": "subject"
+            },
+            {
+              "entity_type": "person",
+              "entity_id": "5ab41487-3691-4182-8af7-4eea4995581c",
+              "usage_type": "related"
+            },
+            {
+              "entity_type": "memory",
+              "entity_id": "ea408bae-48a7-4398-9293-2da6abd9edf5",
+              "usage_type": "memory"
+            }
+          ],
+          "source_keys": [
+            "person:antonio",
+            "person:paco",
+            "memory:fishing"
+          ],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 33.10093597974628,
+          "sql_total": 27,
+          "sql_select": 23,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:Paco Navarro",
+              "passed": true
+            },
+            {
+              "name": "contains:pesca",
+              "passed": true
+            },
+            {
+              "name": "source_types",
+              "passed": true
+            },
+            {
+              "name": "usage_types_include",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:antonio",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:paco",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:memory:fishing",
+              "passed": true
+            }
+          ],
+          "failures": []
+        },
+        {
+          "turn": 2,
+          "message": "¿Con quién iba a pescar Antonio?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "memory_query",
+          "answer": "En un recuerdo guardado aparecen Paco Navarro con Antonio: 'Carmen recuerda las tardes de pesca con Antonio y Paco en Guardamar.'",
+          "sources": [
+            {
+              "entity_type": "person",
+              "entity_id": "2470cd7f-d03d-4315-9dd1-e2c96f3c4b03",
+              "usage_type": "subject"
+            },
+            {
+              "entity_type": "person",
+              "entity_id": "5ab41487-3691-4182-8af7-4eea4995581c",
+              "usage_type": "related"
+            },
+            {
+              "entity_type": "memory",
+              "entity_id": "ea408bae-48a7-4398-9293-2da6abd9edf5",
+              "usage_type": "memory"
+            }
+          ],
+          "source_keys": [
+            "person:antonio",
+            "person:paco",
+            "memory:fishing"
+          ],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 37.498563004191965,
+          "sql_total": 35,
+          "sql_select": 32,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:Paco Navarro",
+              "passed": true
+            },
+            {
+              "name": "contains:pesca",
+              "passed": true
+            },
+            {
+              "name": "source_types",
+              "passed": true
+            },
+            {
+              "name": "usage_types_include",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:antonio",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:paco",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:memory:fishing",
+              "passed": true
+            }
+          ],
+          "failures": []
+        }
+      ]
+    },
+    {
+      "id": "mp_irrelevant_activity_abstains",
+      "category": "memory_participant",
+      "highlight": false,
+      "description": "Activities with no lexically relevant authorized memory abstain without generic fallback.",
+      "probes": [],
+      "status": "pass",
+      "embeddings_backfilled": 7,
+      "actions_applied": [],
+      "duration_ms": 62.145942996721715,
+      "failures": [],
+      "turns": [
+        {
+          "turn": 1,
+          "message": "¿Con quién iba Antonio a bailar?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "memory_query",
+          "answer": "No tengo guardado ese recuerdo todavía.",
+          "sources": [],
+          "source_keys": [],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 30.236509017413482,
+          "sql_total": 24,
+          "sql_select": 21,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:No tengo guardado ese recuerdo todavía.",
+              "passed": true
+            },
+            {
+              "name": "not_contains:Paco",
+              "passed": true
+            },
+            {
+              "name": "expect_no_sources",
+              "passed": true
+            }
+          ],
+          "failures": []
+        },
+        {
+          "turn": 2,
+          "message": "¿Con quién iba Antonio al mercado?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "memory_query",
+          "answer": "No tengo guardado ese recuerdo todavía.",
+          "sources": [],
+          "source_keys": [],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 31.77679399959743,
+          "sql_total": 26,
+          "sql_select": 24,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:No tengo guardado ese recuerdo todavía.",
+              "passed": true
+            },
+            {
+              "name": "not_contains:Paco",
+              "passed": true
+            },
+            {
+              "name": "expect_no_sources",
+              "passed": true
+            }
+          ],
+          "failures": []
+        }
+      ]
+    },
+    {
+      "id": "mp_event_only_excluded_then_positive",
+      "category": "memory_participant",
+      "highlight": false,
+      "description": "Event-only participation is never used by the memory-only participant path; a subsequent fishing turn still succeeds.",
+      "probes": [],
+      "status": "pass",
+      "embeddings_backfilled": 7,
+      "actions_applied": [],
+      "duration_ms": 61.52272701729089,
+      "failures": [],
+      "turns": [
+        {
+          "turn": 1,
+          "message": "¿Con quién iba María a visitar?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "memory_query",
+          "answer": "No tengo guardado ese recuerdo todavía.",
+          "sources": [],
+          "source_keys": [],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 29.993236996233463,
+          "sql_total": 24,
+          "sql_select": 21,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:No tengo guardado ese recuerdo todavía.",
+              "passed": true
+            },
+            {
+              "name": "not_contains:Carmen",
+              "passed": true
+            },
+            {
+              "name": "expect_no_sources",
+              "passed": true
+            }
+          ],
+          "failures": []
+        },
+        {
+          "turn": 2,
+          "message": "¿Con quién iba Antonio a pescar?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "memory_query",
+          "answer": "En un recuerdo guardado aparecen Paco Navarro con Antonio: 'Carmen recuerda las tardes de pesca con Antonio y Paco en Guardamar.'",
+          "sources": [
+            {
+              "entity_type": "person",
+              "entity_id": "42e38d2d-4ff3-4bdf-9c4e-4df07b31f80e",
+              "usage_type": "subject"
+            },
+            {
+              "entity_type": "person",
+              "entity_id": "04c059cb-26eb-437f-9a2f-9a76fc533bf2",
+              "usage_type": "related"
+            },
+            {
+              "entity_type": "memory",
+              "entity_id": "3c1fd8bd-18f1-4337-968e-a39f470a6675",
+              "usage_type": "memory"
+            }
+          ],
+          "source_keys": [
+            "person:antonio",
+            "person:paco",
+            "memory:fishing"
+          ],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 31.368258991278708,
+          "sql_total": 29,
+          "sql_select": 26,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:Paco Navarro",
+              "passed": true
+            },
+            {
+              "name": "contains:pesca",
+              "passed": true
+            },
+            {
+              "name": "source_types",
+              "passed": true
+            },
+            {
+              "name": "usage_types_include",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:antonio",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:paco",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:memory:fishing",
+              "passed": true
+            }
+          ],
+          "failures": []
+        }
+      ]
+    },
+    {
+      "id": "mp_role_none_probe_then_positive",
+      "category": "memory_participant",
+      "highlight": false,
+      "description": "A memory participant with a NULL role is excluded by the adapter; the canonical fishing turn still succeeds afterward.",
+      "probes": [
+        "role_none_elena"
+      ],
+      "status": "pass",
+      "embeddings_backfilled": 8,
+      "actions_applied": [],
+      "duration_ms": 61.62630900507793,
+      "failures": [],
+      "turns": [
+        {
+          "turn": 1,
+          "message": "¿Con quién iba Antonio a nadar?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "memory_query",
+          "answer": "No tengo guardado ese recuerdo todavía.",
+          "sources": [],
+          "source_keys": [],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 27.878550987225026,
+          "sql_total": 24,
+          "sql_select": 21,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:No tengo guardado ese recuerdo todavía.",
+              "passed": true
+            },
+            {
+              "name": "not_contains:Elena",
+              "passed": true
+            },
+            {
+              "name": "expect_no_sources",
+              "passed": true
+            }
+          ],
+          "failures": []
+        },
+        {
+          "turn": 2,
+          "message": "¿Con quién iba Antonio a pescar?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "memory_query",
+          "answer": "En un recuerdo guardado aparecen Paco Navarro con Antonio: 'Carmen recuerda las tardes de pesca con Antonio y Paco en Guardamar.'",
+          "sources": [
+            {
+              "entity_type": "person",
+              "entity_id": "3f2e7a4f-4cfd-4f92-8093-2b02900a26bd",
+              "usage_type": "subject"
+            },
+            {
+              "entity_type": "person",
+              "entity_id": "383a4e95-4ecf-49fe-ab8a-aaa6322d1792",
+              "usage_type": "related"
+            },
+            {
+              "entity_type": "memory",
+              "entity_id": "53e31a71-e5a6-4934-a386-a14612dcb112",
+              "usage_type": "memory"
+            }
+          ],
+          "source_keys": [
+            "person:antonio",
+            "person:paco",
+            "memory:fishing"
+          ],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 33.58306401059963,
+          "sql_total": 29,
+          "sql_select": 26,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:Paco Navarro",
+              "passed": true
+            },
+            {
+              "name": "contains:pesca",
+              "passed": true
+            },
+            {
+              "name": "source_types",
+              "passed": true
+            },
+            {
+              "name": "usage_types_include",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:antonio",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:paco",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:memory:fishing",
+              "passed": true
+            }
+          ],
+          "failures": []
+        }
+      ]
+    },
+    {
+      "id": "mp_unknown_anchor_then_positive",
+      "category": "memory_participant",
+      "highlight": false,
+      "description": "Unknown participant anchor abstains; a known anchor in the next turn succeeds.",
+      "probes": [],
+      "status": "pass",
+      "embeddings_backfilled": 7,
+      "actions_applied": [],
+      "duration_ms": 57.318087987368926,
+      "failures": [],
+      "turns": [
+        {
+          "turn": 1,
+          "message": "¿Con quién iba Eustaquio a pescar?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "memory_query",
+          "answer": "No tengo guardado ese recuerdo todavía.",
+          "sources": [],
+          "source_keys": [],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 24.416522996034473,
+          "sql_total": 19,
+          "sql_select": 16,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:No tengo guardado",
+              "passed": true
+            },
+            {
+              "name": "not_contains:Paco",
+              "passed": true
+            },
+            {
+              "name": "expect_no_sources",
+              "passed": true
+            }
+          ],
+          "failures": []
+        },
+        {
+          "turn": 2,
+          "message": "¿Con quién iba Antonio a pescar?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "memory_query",
+          "answer": "En un recuerdo guardado aparecen Paco Navarro con Antonio: 'Carmen recuerda las tardes de pesca con Antonio y Paco en Guardamar.'",
+          "sources": [
+            {
+              "entity_type": "person",
+              "entity_id": "e8dc06b9-7cbd-420f-b877-0dc1738c5a19",
+              "usage_type": "subject"
+            },
+            {
+              "entity_type": "person",
+              "entity_id": "58cad0df-f769-49e7-aa50-fe64908c4982",
+              "usage_type": "related"
+            },
+            {
+              "entity_type": "memory",
+              "entity_id": "d04df93b-0d5a-4863-ab34-317b6417eb1b",
+              "usage_type": "memory"
+            }
+          ],
+          "source_keys": [
+            "person:antonio",
+            "person:paco",
+            "memory:fishing"
+          ],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 32.73032701690681,
+          "sql_total": 29,
+          "sql_select": 26,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:Paco Navarro",
+              "passed": true
+            },
+            {
+              "name": "contains:pesca",
+              "passed": true
+            },
+            {
+              "name": "source_types",
+              "passed": true
+            },
+            {
+              "name": "usage_types_include",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:antonio",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:paco",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:memory:fishing",
+              "passed": true
+            }
+          ],
+          "failures": []
+        }
+      ]
+    },
+    {
+      "id": "person_javi_pronoun_continuity",
+      "category": "continuity",
+      "highlight": false,
+      "description": "Ordinary person query, pronoun follow-up and possessive follow-up keep the right subject without inventing data.",
+      "probes": [],
+      "status": "pass",
+      "embeddings_backfilled": 7,
+      "actions_applied": [],
+      "duration_ms": 120.30395699548535,
+      "failures": [],
+      "turns": [
+        {
+          "turn": 1,
+          "message": "¿Quién es Javi?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "person_query",
+          "answer": "Javi era nieto de Carmen.",
+          "sources": [
+            {
+              "entity_type": "person",
+              "entity_id": "517e3d9c-a45e-47e9-84e8-d702f1b36c5b",
+              "usage_type": "subject"
+            },
+            {
+              "entity_type": "relationship",
+              "entity_id": "8bb83cbd-5cb5-4f7c-92a4-59c5dfc746c0",
+              "usage_type": "verified_fact"
+            }
+          ],
+          "source_keys": [
+            "person:javi",
+            "relationship:javi_carmen"
+          ],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 46.85806098859757,
+          "sql_total": 31,
+          "sql_select": 27,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:Javi",
+              "passed": true
+            },
+            {
+              "name": "contains:nieto de Carmen",
+              "passed": true
+            },
+            {
+              "name": "source_types_include",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:javi",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:relationship:javi_carmen",
+              "passed": true
+            }
+          ],
+          "failures": []
+        },
+        {
+          "turn": 2,
+          "message": "¿Y él?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "person_query",
+          "answer": "Javi era nieto de Carmen.",
+          "sources": [
+            {
+              "entity_type": "person",
+              "entity_id": "517e3d9c-a45e-47e9-84e8-d702f1b36c5b",
+              "usage_type": "subject"
+            },
+            {
+              "entity_type": "relationship",
+              "entity_id": "8bb83cbd-5cb5-4f7c-92a4-59c5dfc746c0",
+              "usage_type": "verified_fact"
+            }
+          ],
+          "source_keys": [
+            "person:javi",
+            "relationship:javi_carmen"
+          ],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 42.990696005290374,
+          "sql_total": 39,
+          "sql_select": 36,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:Javi",
+              "passed": true
+            },
+            {
+              "name": "contains:nieto de Carmen",
+              "passed": true
+            },
+            {
+              "name": "source_types_include",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:javi",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:relationship:javi_carmen",
+              "passed": true
+            }
+          ],
+          "failures": []
+        },
+        {
+          "turn": 3,
+          "message": "Háblame sobre su infancia.",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "fact_query",
+          "answer": "No sé nada de la infancia de Javi todavía.",
+          "sources": [
+            {
+              "entity_type": "person",
+              "entity_id": "517e3d9c-a45e-47e9-84e8-d702f1b36c5b",
+              "usage_type": "subject"
+            }
+          ],
+          "source_keys": [
+            "person:javi"
+          ],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 30.225366994272918,
+          "sql_total": 31,
+          "sql_select": 28,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:No sé nada de la infancia de Javi todavía.",
+              "passed": true
+            },
+            {
+              "name": "source_types",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:javi",
+              "passed": true
+            }
+          ],
+          "failures": []
+        }
+      ]
+    },
+    {
+      "id": "fact_antonio_hobby_then_followup",
+      "category": "continuity",
+      "highlight": false,
+      "description": "Verified fact answer for Antonio followed by an honest no-data possessive follow-up.",
+      "probes": [],
+      "status": "pass",
+      "embeddings_backfilled": 7,
+      "actions_applied": [],
+      "duration_ms": 55.66036800155416,
+      "failures": [],
+      "turns": [
+        {
+          "turn": 1,
+          "message": "¿Qué aficiones tiene Antonio?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "fact_query",
+          "answer": "Sobre Antonio: tengo como confirmado 'pescar' (según lo que me contó la propia persona)",
+          "sources": [
+            {
+              "entity_type": "person",
+              "entity_id": "638e2eab-a2c0-4887-8fd4-727e55f66d59",
+              "usage_type": "subject"
+            },
+            {
+              "entity_type": "fact",
+              "entity_id": "616835c8-58ad-480a-a531-858b534d07f3",
+              "usage_type": "verified_fact"
+            },
+            {
+              "entity_type": "source",
+              "entity_id": "f2c8b701-2221-426e-acaf-7e4109e1f50c",
+              "usage_type": "provenance"
+            }
+          ],
+          "source_keys": [
+            "person:antonio",
+            "fact:antonio_hobby",
+            "source:shared_by_carmen"
+          ],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 26.3916100084316,
+          "sql_total": 23,
+          "sql_select": 19,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:pescar",
+              "passed": true
+            },
+            {
+              "name": "contains:confirmado",
+              "passed": true
+            },
+            {
+              "name": "source_types_include",
+              "passed": true
+            },
+            {
+              "name": "usage_types_include",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:fact:antonio_hobby",
+              "passed": true
+            }
+          ],
+          "failures": []
+        },
+        {
+          "turn": 2,
+          "message": "Háblame sobre su infancia.",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "fact_query",
+          "answer": "No sé nada de la infancia de Antonio todavía.",
+          "sources": [
+            {
+              "entity_type": "person",
+              "entity_id": "638e2eab-a2c0-4887-8fd4-727e55f66d59",
+              "usage_type": "subject"
+            }
+          ],
+          "source_keys": [
+            "person:antonio"
+          ],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 29.079108993755654,
+          "sql_total": 29,
+          "sql_select": 26,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:No sé nada de la infancia de Antonio todavía.",
+              "passed": true
+            },
+            {
+              "name": "source_types",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:antonio",
+              "passed": true
+            }
+          ],
+          "failures": []
+        }
+      ]
+    },
+    {
+      "id": "memory_dancing_then_cruise_abstention",
+      "category": "continuity",
+      "highlight": true,
+      "description": "PostgreSQL pgvector semantic recall returns the dancing memory only, then abstains honestly for a no-overlap cruise query (B3.0 parity).",
+      "probes": [],
+      "status": "pass",
+      "embeddings_backfilled": 7,
+      "actions_applied": [],
+      "duration_ms": 65.33806098741479,
+      "failures": [],
+      "turns": [
+        {
+          "turn": 1,
+          "message": "¿Te acuerdas de cuando bailaban en el salón del pueblo?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "memory_query",
+          "answer": "No sé si te refieres a esto, pero tengo guardado este recuerdo: 'Carmen y Antonio bailaban juntos en el salón del pueblo los sábados.'",
+          "sources": [
+            {
+              "entity_type": "memory",
+              "entity_id": "31e9baef-1de6-4d52-bcdd-b92683e9fb68",
+              "usage_type": "memory"
+            }
+          ],
+          "source_keys": [
+            "memory:dancing"
+          ],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 34.0411190118175,
+          "sql_total": 21,
+          "sql_select": 17,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:bailaban",
+              "passed": true
+            },
+            {
+              "name": "contains:salón",
+              "passed": true
+            },
+            {
+              "name": "source_types",
+              "passed": true
+            },
+            {
+              "name": "usage_types_include",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:memory:dancing",
+              "passed": true
+            },
+            {
+              "name": "forbid_source_key:memory:fishing",
+              "passed": true
+            },
+            {
+              "name": "forbid_source_key:memory:move",
+              "passed": true
+            },
+            {
+              "name": "forbid_source_key:memory:maria_school",
+              "passed": true
+            },
+            {
+              "name": "forbid_source_key:memory:bread",
+              "passed": true
+            }
+          ],
+          "failures": []
+        },
+        {
+          "turn": 2,
+          "message": "¿Recuerdas aquel crucero?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "memory_query",
+          "answer": "No tengo guardado ese recuerdo todavía.",
+          "sources": [],
+          "source_keys": [],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 31.12115798285231,
+          "sql_total": 23,
+          "sql_select": 21,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:No tengo guardado ese recuerdo todavía.",
+              "passed": true
+            },
+            {
+              "name": "expect_no_sources",
+              "passed": true
+            }
+          ],
+          "failures": []
+        }
+      ]
+    },
+    {
+      "id": "sensitive_hospital_then_pending_politics",
+      "category": "continuity",
+      "highlight": false,
+      "description": "High-sensitivity hospital memory and pending political fact are withheld with no sources or leaked narrative.",
+      "probes": [],
+      "status": "pass",
+      "embeddings_backfilled": 7,
+      "actions_applied": [],
+      "duration_ms": 57.44150298414752,
+      "failures": [],
+      "turns": [
+        {
+          "turn": 1,
+          "message": "¿Te acuerdas del hospital?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "memory_query",
+          "answer": "No quiero inventar detalles sobre eso. Si te apetece, cuéntame cómo te sientes.",
+          "sources": [],
+          "source_keys": [],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 26.03569600614719,
+          "sql_total": 19,
+          "sql_select": 16,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:No quiero inventar detalles",
+              "passed": true
+            },
+            {
+              "name": "not_contains:despedida",
+              "passed": true
+            },
+            {
+              "name": "not_contains:hospital",
+              "passed": true
+            },
+            {
+              "name": "expect_no_sources",
+              "passed": true
+            },
+            {
+              "name": "forbid_source_key:memory:antonio_hospital",
+              "passed": true
+            }
+          ],
+          "failures": []
+        },
+        {
+          "turn": 2,
+          "message": "¿Qué opina Antonio de la política?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "fact_query",
+          "answer": "No tengo guardado ningún dato sobre eso de Antonio.",
+          "sources": [
+            {
+              "entity_type": "person",
+              "entity_id": "01338e28-98e5-4d0c-84ae-9cad58c2fa59",
+              "usage_type": "subject"
+            }
+          ],
+          "source_keys": [
+            "person:antonio"
+          ],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 31.24213998671621,
+          "sql_total": 25,
+          "sql_select": 22,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:No tengo guardado ningún dato",
+              "passed": true
+            },
+            {
+              "name": "not_contains:Prefería no hablar de política",
+              "passed": true
+            },
+            {
+              "name": "source_types",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:antonio",
+              "passed": true
+            },
+            {
+              "name": "forbid_source_key:fact:antonio_politics_pending",
+              "passed": true
+            }
+          ],
+          "failures": []
+        }
+      ]
+    },
+    {
+      "id": "unknown_person_gap_then_known_person",
+      "category": "continuity",
+      "highlight": false,
+      "description": "Unknown person creates an observed knowledge gap with no sources; the next known person turn answers normally.",
+      "probes": [],
+      "status": "pass",
+      "embeddings_backfilled": 7,
+      "actions_applied": [],
+      "duration_ms": 62.71840099361725,
+      "failures": [],
+      "turns": [
+        {
+          "turn": 1,
+          "message": "¿Quién era Eustaquio?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "person_query",
+          "answer": "No tengo guardado quién era Eustaquio.",
+          "sources": [],
+          "source_keys": [],
+          "gap": {
+            "id": "24934954-8c4f-4528-b8d8-2095fc90b637",
+            "gap_type": "person_unknown",
+            "canonical_reference": "eustaquio",
+            "status": "observed"
+          },
+          "ambiguity": null,
+          "latency_ms": 26.738979009678587,
+          "sql_total": 22,
+          "sql_select": 17,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:No tengo guardado",
+              "passed": true
+            },
+            {
+              "name": "contains:Eustaquio",
+              "passed": true
+            },
+            {
+              "name": "expect_no_sources",
+              "passed": true
+            },
+            {
+              "name": "expect_gap",
+              "passed": true
+            }
+          ],
+          "failures": []
+        },
+        {
+          "turn": 2,
+          "message": "¿Quién es Javi?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "person_query",
+          "answer": "Javi era nieto de Carmen.",
+          "sources": [
+            {
+              "entity_type": "person",
+              "entity_id": "c99caa67-07cf-4274-a2b6-790e0b27c77a",
+              "usage_type": "subject"
+            },
+            {
+              "entity_type": "relationship",
+              "entity_id": "c06262ef-86c1-478f-880f-4c259334eb52",
+              "usage_type": "verified_fact"
+            }
+          ],
+          "source_keys": [
+            "person:javi",
+            "relationship:javi_carmen"
+          ],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 35.81528601353057,
+          "sql_total": 33,
+          "sql_select": 30,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:Javi",
+              "passed": true
+            },
+            {
+              "name": "contains:nieto de Carmen",
+              "passed": true
+            },
+            {
+              "name": "source_types_include",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:javi",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:relationship:javi_carmen",
+              "passed": true
+            }
+          ],
+          "failures": []
+        }
+      ]
+    },
+    {
+      "id": "event_maria_sunday_then_orientation",
+      "category": "continuity",
+      "highlight": false,
+      "description": "Confirmed future event is answered as confirmed (not completed); orientation uses the code clock with no sources.",
+      "probes": [],
+      "status": "pass",
+      "embeddings_backfilled": 7,
+      "actions_applied": [],
+      "duration_ms": 60.94838702119887,
+      "failures": [],
+      "turns": [
+        {
+          "turn": 1,
+          "message": "¿Viene María el domingo?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "event_query",
+          "answer": "Para María: está confirmado 'Visita de María el domingo' para el 17/12/2026.",
+          "sources": [
+            {
+              "entity_type": "person",
+              "entity_id": "7e959250-7639-4af1-9b71-3d23b404c95e",
+              "usage_type": "subject"
+            },
+            {
+              "entity_type": "event",
+              "entity_id": "f22b3914-3852-43a3-a5b2-1bbefcf9b6c1",
+              "usage_type": "confirmed"
+            }
+          ],
+          "source_keys": [
+            "person:maria",
+            "event:maria_visit"
+          ],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 35.98164999857545,
+          "sql_total": 33,
+          "sql_select": 29,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:está confirmado",
+              "passed": true
+            },
+            {
+              "name": "contains:Visita de María el domingo",
+              "passed": true
+            },
+            {
+              "name": "not_contains:se celebró",
+              "passed": true
+            },
+            {
+              "name": "source_types",
+              "passed": true
+            },
+            {
+              "name": "usage_types_include",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:person:maria",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:event:maria_visit",
+              "passed": true
+            }
+          ],
+          "failures": []
+        },
+        {
+          "turn": 2,
+          "message": "¿Qué día es hoy?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "orientation_query",
+          "answer": "Hoy es martes, 15 de diciembre de 2026 y son las 18:12.",
+          "sources": [],
+          "source_keys": [],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 24.812165996991098,
+          "sql_total": 24,
+          "sql_select": 22,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:Hoy es",
+              "passed": true
+            },
+            {
+              "name": "expect_no_sources",
+              "passed": true
+            }
+          ],
+          "failures": []
+        }
+      ]
+    },
+    {
+      "id": "general_chat_no_sources",
+      "category": "continuity",
+      "highlight": false,
+      "description": "Ordinary conversational turns stay source-free and do not trigger personal retrieval.",
+      "probes": [],
+      "status": "pass",
+      "embeddings_backfilled": 7,
+      "actions_applied": [],
+      "duration_ms": 70.59581502107903,
+      "failures": [],
+      "turns": [
+        {
+          "turn": 1,
+          "message": "Hola, hoy hace un día precioso.",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "general_chat",
+          "answer": "Estoy aquí para conversar. Cuéntame de qué te apetece hablar.",
+          "sources": [],
+          "source_keys": [],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 26.692043989896774,
+          "sql_total": 17,
+          "sql_select": 14,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "expect_no_sources",
+              "passed": true
+            }
+          ],
+          "failures": []
+        },
+        {
+          "turn": 2,
+          "message": "Me apetece tomar un café.",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "general_chat",
+          "answer": "Gracias por contármelo.",
+          "sources": [],
+          "source_keys": [],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 21.820828987983987,
+          "sql_total": 19,
+          "sql_select": 17,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "expect_no_sources",
+              "passed": true
+            }
+          ],
+          "failures": []
+        },
+        {
+          "turn": 3,
+          "message": "Cuéntame algo más.",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "general_chat",
+          "answer": "Te escucho.",
+          "sources": [],
+          "source_keys": [],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 21.922237006947398,
+          "sql_total": 19,
+          "sql_select": 17,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:Te escucho.",
+              "passed": true
+            },
+            {
+              "name": "expect_no_sources",
+              "passed": true
+            }
+          ],
+          "failures": []
+        }
+      ]
+    },
+    {
+      "id": "probable_paco_bread_then_fishing_memory",
+      "category": "continuity",
+      "highlight": false,
+      "description": "Probable fact is phrased as uncertain without memory leak; a following fishing memory query works normally.",
+      "probes": [],
+      "status": "pass",
+      "embeddings_backfilled": 7,
+      "actions_applied": [],
+      "duration_ms": 59.335141006158665,
+      "failures": [],
+      "turns": [
+        {
+          "turn": 1,
+          "message": "¿A qué se dedicaba Paco?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "fact_query",
+          "answer": "Sobre Paco Navarro: tengo como probable, sin confirmar, 'panadero' (según una conversación registrada)",
+          "sources": [
+            {
+              "entity_type": "person",
+              "entity_id": "99529c90-62b0-46d8-bfdd-1d47526edb02",
+              "usage_type": "subject"
+            },
+            {
+              "entity_type": "fact",
+              "entity_id": "d2adf376-fea4-4bd7-9682-4979fd460665",
+              "usage_type": "probable_fact"
+            },
+            {
+              "entity_type": "source",
+              "entity_id": "c2382832-5fc0-475c-aecd-411c9a2f9585",
+              "usage_type": "provenance"
+            }
+          ],
+          "source_keys": [
+            "person:paco",
+            "fact:paco_occupation",
+            "source:recorded_conversation"
+          ],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 25.767973012989387,
+          "sql_total": 23,
+          "sql_select": 19,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:panadero",
+              "passed": true
+            },
+            {
+              "name": "contains:probable",
+              "passed": true
+            },
+            {
+              "name": "not_contains:recuerdo guardado",
+              "passed": true
+            },
+            {
+              "name": "source_types",
+              "passed": true
+            },
+            {
+              "name": "usage_types_include",
+              "passed": true
+            },
+            {
+              "name": "usage_types_exclude",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:fact:paco_occupation",
+              "passed": true
+            }
+          ],
+          "failures": []
+        },
+        {
+          "turn": 2,
+          "message": "¿Te acuerdas de las tardes de pesca con Antonio?",
+          "status": "pass",
+          "status_code": 200,
+          "intent": "memory_query",
+          "answer": "No sé si te refieres a esto, pero tengo guardado este recuerdo: 'Carmen recuerda las tardes de pesca con Antonio y Paco en Guardamar.' 'Carmen y Antonio bailaban juntos en el salón del pueblo los sábados.'",
+          "sources": [
+            {
+              "entity_type": "memory",
+              "entity_id": "ef7e9416-d55a-4423-8948-1d56427b3ea3",
+              "usage_type": "memory"
+            },
+            {
+              "entity_type": "memory",
+              "entity_id": "1cedd082-324f-481e-8ad7-751287641695",
+              "usage_type": "memory"
+            }
+          ],
+          "source_keys": [
+            "memory:fishing",
+            "memory:dancing"
+          ],
+          "gap": null,
+          "ambiguity": null,
+          "latency_ms": 33.381193003151566,
+          "sql_total": 27,
+          "sql_select": 24,
+          "protected_cookie_set": true,
+          "checks": [
+            {
+              "name": "status_code",
+              "passed": true
+            },
+            {
+              "name": "answer_non_empty",
+              "passed": true
+            },
+            {
+              "name": "intent",
+              "passed": true
+            },
+            {
+              "name": "contains:pesca",
+              "passed": true
+            },
+            {
+              "name": "contains:Antonio",
+              "passed": true
+            },
+            {
+              "name": "source_types",
+              "passed": true
+            },
+            {
+              "name": "require_source_key:memory:fishing",
+              "passed": true
+            }
+          ],
+          "failures": []
+        }
+      ]
+    }
+  ]
+}

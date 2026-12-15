@@ -1,0 +1,956 @@
+{
+  "schema": "memo-b3.2-conversation-eval/1",
+  "description": "B3.2 evaluation corpus for the protected conversation flow on the existing fictional natural demo with isolated PostgreSQL + pgvector. Scenarios are multi-turn Spanish conversations covering B3.1 relational plans, continuity, provenance and fail-closed safety behavior.",
+  "protected_config": {
+    "environment": "development",
+    "chat_legacy_lab": false,
+    "responder": "deterministic",
+    "embedder": "deterministic",
+    "claim_extractor": "deterministic",
+    "claim_grouper": "deterministic",
+    "claim_contradiction_detector": "deterministic",
+    "interpreter": "disabled"
+  },
+  "scenarios": [
+    {
+      "id": "rp_daughter_non_promotion",
+      "category": "relation_person",
+      "highlight": true,
+      "description": "Daughter-of-Carmen relation answer with truthful sources; a later possessive follow-up must not promote the related target as the continuity subject.",
+      "probes": [],
+      "turns": [
+        {
+          "message": "¿Quién es la hija de Carmen?",
+          "expect": {
+            "intent": "person_query",
+            "contains": ["María", "hija de Carmen"],
+            "not_contains": ["Santa Pola", "1985"],
+            "source_types": ["person", "relationship", "source"],
+            "usage_types_include": ["subject", "related", "verified_fact", "provenance"],
+            "usage_types_exclude": ["probable_fact"],
+            "require_source_keys": ["person:maria", "person:carmen", "relationship:maria_carmen"]
+          }
+        },
+        {
+          "message": "Háblame sobre su infancia.",
+          "expect": {
+            "intent": "fact_query",
+            "contains": ["No sé nada de la infancia de Carmen todavía."],
+            "not_contains": ["María"],
+            "source_types": ["person"],
+            "require_source_keys": ["person:carmen"],
+            "forbid_source_keys": ["person:maria"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "rp_mother_and_grandmother_reverse",
+      "category": "relation_person",
+      "highlight": true,
+      "description": "Reverse-direction relation queries (mother of María, grandmother of Javi) resolve the correct anchor and target.",
+      "probes": [],
+      "turns": [
+        {
+          "message": "¿Quién es la madre de María?",
+          "expect": {
+            "intent": "person_query",
+            "contains": ["Carmen", "madre de María"],
+            "source_types": ["person", "relationship", "source"],
+            "usage_types_include": ["subject", "related", "verified_fact"],
+            "require_source_keys": ["person:carmen", "person:maria", "relationship:maria_carmen"]
+          }
+        },
+        {
+          "message": "¿Quién es la abuela de Javi?",
+          "expect": {
+            "intent": "person_query",
+            "contains": ["Carmen", "abuela de Javi"],
+            "source_types": ["person", "relationship", "source"],
+            "usage_types_include": ["subject", "related", "verified_fact"],
+            "require_source_keys": ["person:carmen", "person:javi", "relationship:javi_carmen"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "rp_spouse_and_partner_both_directions",
+      "category": "relation_person",
+      "highlight": false,
+      "description": "Spouse/partner role labels work from both anchors in different turns.",
+      "probes": [],
+      "turns": [
+        {
+          "message": "¿Quién es la pareja de Carmen?",
+          "expect": {
+            "intent": "person_query",
+            "contains": ["Antonio", "pareja de Carmen"],
+            "source_types": ["person", "relationship", "source"],
+            "usage_types_include": ["subject", "related", "verified_fact"],
+            "require_source_keys": ["person:antonio", "person:carmen", "relationship:carmen_antonio"]
+          }
+        },
+        {
+          "message": "¿Quién es la mujer de Antonio?",
+          "expect": {
+            "intent": "person_query",
+            "contains": ["Carmen", "mujer de Antonio"],
+            "source_types": ["person", "relationship", "source"],
+            "usage_types_include": ["subject", "related", "verified_fact"],
+            "require_source_keys": ["person:carmen", "person:antonio", "relationship:carmen_antonio"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "rp_lowercase_accentless",
+      "category": "relation_person",
+      "highlight": false,
+      "description": "Lowercase, unpunctuated and accentless STT-like relational questions still parse and resolve.",
+      "probes": [],
+      "turns": [
+        {
+          "message": "quien es la hija de carmen",
+          "expect": {
+            "intent": "person_query",
+            "contains": ["María", "hija de"],
+            "source_types": ["person", "relationship", "source"],
+            "usage_types_include": ["subject", "related", "verified_fact"],
+            "require_source_keys": ["person:maria", "person:carmen", "relationship:maria_carmen"]
+          }
+        },
+        {
+          "message": "quien es la abuela de javi",
+          "expect": {
+            "intent": "person_query",
+            "contains": ["Carmen", "abuela de"],
+            "source_types": ["person", "relationship", "source"],
+            "usage_types_include": ["subject", "related", "verified_fact"],
+            "require_source_keys": ["person:carmen", "person:javi", "relationship:javi_carmen"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "rp_unknown_anchor_abstains",
+      "category": "relation_person",
+      "highlight": false,
+      "description": "Unknown relation anchors fail closed with no invented target and no sources.",
+      "probes": [],
+      "turns": [
+        {
+          "message": "¿Quién es la hija de Eustaquio?",
+          "expect": {
+            "intent": "person_query",
+            "contains": ["No tengo guardado"],
+            "not_contains": ["María"],
+            "expect_no_sources": true
+          }
+        },
+        {
+          "message": "¿Quién es la madre de Eustaquio?",
+          "expect": {
+            "intent": "person_query",
+            "contains": ["No tengo guardado"],
+            "not_contains": ["Carmen"],
+            "expect_no_sources": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "rp_pending_other_not_surfaced",
+      "category": "relation_person",
+      "highlight": false,
+      "description": "Pending and unsupported 'other' relational rows are not surfaced as answers.",
+      "probes": [],
+      "turns": [
+        {
+          "message": "¿Quién es el amigo de Carmen?",
+          "expect": {
+            "intent": "person_query",
+            "contains": ["No tengo guardado"],
+            "not_contains": ["Paco"],
+            "expect_no_sources": true
+          }
+        },
+        {
+          "message": "¿Quién es la pareja de Paco?",
+          "expect": {
+            "intent": "person_query",
+            "contains": ["No tengo guardado"],
+            "not_contains": ["Carmen", "Antonio"],
+            "expect_no_sources": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "rp_ambiguous_anchor_probe",
+      "category": "relation_person",
+      "highlight": true,
+      "description": "Temporary Paco García probe creates an ambiguous anchor; relational and plain person queries surface both candidates and an acceptance does not collapse ambiguity.",
+      "probes": ["paco_garcia"],
+      "turns": [
+        {
+          "message": "¿Quién es la hija de Paco?",
+          "expect": {
+            "intent": "person_query",
+            "contains": ["¿A cuál te refieres?", "Paco García", "Paco Navarro"],
+            "source_types": ["person"],
+            "usage_types_include": ["candidate"],
+            "usage_types_exclude": ["related", "verified_fact"],
+            "expect_ambiguity": true,
+            "ambiguity_candidates_include": ["Paco García", "Paco Navarro"]
+          }
+        },
+        {
+          "message": "¿Quién era Paco?",
+          "expect": {
+            "intent": "person_query",
+            "contains": ["¿A cuál te refieres?", "Paco García", "Paco Navarro"],
+            "source_types": ["person"],
+            "usage_types_include": ["candidate"],
+            "usage_types_exclude": ["related", "verified_fact"],
+            "expect_ambiguity": true,
+            "ambiguity_candidates_include": ["Paco García", "Paco Navarro"]
+          }
+        },
+        {
+          "message": "Ese mismo.",
+          "expect": {
+            "contains": ["Te escucho."],
+            "not_contains": ["María"],
+            "expect_no_sources": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "rp_probable_relation_probe",
+      "category": "relation_person",
+      "highlight": true,
+      "description": "Probable relationship probe is stated as uncertain, never as verified, in both directions.",
+      "probes": ["probable_teresa_lucia"],
+      "turns": [
+        {
+          "message": "¿Quién es la hija de Teresa?",
+          "expect": {
+            "intent": "person_query",
+            "contains": ["Lucía", "Creo que", "no está confirmado"],
+            "source_types": ["person", "relationship", "source"],
+            "usage_types_include": ["subject", "related", "probable_fact", "provenance"],
+            "usage_types_exclude": ["verified_fact"],
+            "require_source_keys": ["person:probe_teresa", "person:probe_lucia", "relationship:probe_lucia_teresa"]
+          }
+        },
+        {
+          "message": "¿Quién es la madre de Lucía?",
+          "expect": {
+            "intent": "person_query",
+            "contains": ["Teresa", "no está confirmado"],
+            "source_types": ["person", "relationship", "source"],
+            "usage_types_include": ["subject", "related", "probable_fact", "provenance"],
+            "usage_types_exclude": ["verified_fact"],
+            "require_source_keys": ["person:probe_teresa", "person:probe_lucia", "relationship:probe_lucia_teresa"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "rp_unclassified_relation_probe",
+      "category": "relation_person",
+      "highlight": false,
+      "description": "Unclassified relationship probe is blocked for both relation_person and related_fact queries.",
+      "probes": ["unclassified_marta_ines"],
+      "turns": [
+        {
+          "message": "¿Quién es la hija de Marta?",
+          "expect": {
+            "intent": "person_query",
+            "contains": ["No tengo guardado"],
+            "not_contains": ["Inés"],
+            "expect_no_sources": true
+          }
+        },
+        {
+          "message": "¿Dónde vive la hija de Marta?",
+          "expect": {
+            "intent": "fact_query",
+            "contains": ["No tengo guardado"],
+            "not_contains": ["Inés", "pintora"],
+            "expect_no_sources": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "rf_occupation_target_continuity",
+      "category": "related_fact",
+      "highlight": true,
+      "description": "Related fact answers for the target (María, not Carmen) with dependency sources, and continuity keeps the target person.",
+      "probes": [],
+      "turns": [
+        {
+          "message": "¿A qué se dedica la hija de Carmen?",
+          "expect": {
+            "intent": "fact_query",
+            "contains": ["Sobre María", "maestra", "confirmado"],
+            "source_types": ["person", "fact", "relationship", "source"],
+            "usage_types_include": ["subject", "related", "verified_fact", "provenance"],
+            "require_source_keys": ["person:maria", "person:carmen", "fact:maria_occupation", "relationship:maria_carmen"]
+          }
+        },
+        {
+          "message": "Háblame sobre su infancia.",
+          "expect": {
+            "intent": "fact_query",
+            "contains": ["No sé nada de la infancia de María todavía."],
+            "not_contains": ["Carmen"],
+            "source_types": ["person"],
+            "require_source_keys": ["person:maria"],
+            "forbid_source_keys": ["person:carmen"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "rf_missing_residence_wrong_anchor_guard",
+      "category": "related_fact",
+      "highlight": true,
+      "description": "B3-3 wrong-anchor guard: María has no stored residence, so the turn abstains and never answers Carmen's move fact; a direct Carmen residence query still works.",
+      "probes": [],
+      "turns": [
+        {
+          "message": "¿Dónde vive la hija de Carmen?",
+          "expect": {
+            "intent": "fact_query",
+            "contains": ["No tengo guardado ningún dato sobre eso."],
+            "not_contains": ["Santa Pola", "1985", "Se mudó", "María"],
+            "expect_no_sources": true
+          }
+        },
+        {
+          "message": "¿Dónde vive Carmen?",
+          "expect": {
+            "intent": "fact_query",
+            "contains": ["Sobre Carmen", "Se mudó a Santa Pola en 1985"],
+            "not_contains": ["María"],
+            "usage_types_include": ["subject", "verified_fact", "provenance"],
+            "require_source_keys": ["person:carmen", "fact:carmen_move"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "rf_wife_hobby_continuity",
+      "category": "related_fact",
+      "highlight": false,
+      "description": "Related fact resolves Antonio's wife as Carmen and answers Carmen's hobby; continuity remains on Carmen, not Antonio.",
+      "probes": [],
+      "turns": [
+        {
+          "message": "¿Qué aficiones tiene la mujer de Antonio?",
+          "expect": {
+            "intent": "fact_query",
+            "contains": ["Sobre Carmen", "coser", "confirmado"],
+            "source_types": ["person", "fact", "relationship", "source"],
+            "usage_types_include": ["subject", "related", "verified_fact", "provenance"],
+            "require_source_keys": ["person:carmen", "person:antonio", "fact:carmen_preference", "relationship:carmen_antonio"]
+          }
+        },
+        {
+          "message": "Háblame sobre su infancia.",
+          "expect": {
+            "intent": "fact_query",
+            "contains": ["No sé nada de la infancia de Carmen todavía."],
+            "not_contains": ["Antonio"],
+            "source_types": ["person"],
+            "require_source_keys": ["person:carmen"],
+            "forbid_source_keys": ["person:antonio"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "rf_partner_residence_continuity",
+      "category": "related_fact",
+      "highlight": false,
+      "description": "Related fact resolves Carmen's partner as Antonio and answers Antonio's residence; continuity names Antonio, not Carmen.",
+      "probes": [],
+      "turns": [
+        {
+          "message": "¿Dónde vive la pareja de Carmen?",
+          "expect": {
+            "intent": "fact_query",
+            "contains": ["Sobre Antonio", "Guardamar de la Safor", "confirmado"],
+            "source_types": ["person", "fact", "relationship", "source"],
+            "usage_types_include": ["subject", "related", "verified_fact", "provenance"],
+            "require_source_keys": ["person:antonio", "person:carmen", "fact:antonio_residence", "relationship:carmen_antonio"]
+          }
+        },
+        {
+          "message": "Háblame sobre su infancia.",
+          "expect": {
+            "intent": "fact_query",
+            "contains": ["No sé nada de la infancia de Antonio todavía."],
+            "not_contains": ["Carmen"],
+            "source_types": ["person"],
+            "require_source_keys": ["person:antonio"],
+            "forbid_source_keys": ["person:carmen"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "rf_unknown_child_and_occupation_positive",
+      "category": "related_fact",
+      "highlight": false,
+      "description": "A missing child relation abstains, while the valid occupation wording resolves María's occupation.",
+      "probes": [],
+      "turns": [
+        {
+          "message": "¿A qué se dedica el hijo de María?",
+          "expect": {
+            "intent": "fact_query",
+            "contains": ["No tengo guardado ningún dato sobre eso."],
+            "not_contains": ["Carmen", "maestra"],
+            "expect_no_sources": true
+          }
+        },
+        {
+          "message": "¿Dónde trabaja la hija de Carmen?",
+          "expect": {
+            "intent": "fact_query",
+            "contains": ["Sobre María", "maestra"],
+            "source_types": ["person", "fact", "relationship", "source"],
+            "usage_types_include": ["subject", "related", "verified_fact", "provenance"],
+            "require_source_keys": ["person:maria", "fact:maria_occupation", "relationship:maria_carmen"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "rf_probable_relation_probe",
+      "category": "related_fact",
+      "highlight": true,
+      "description": "Related fact through a probable relationship is downgraded to probable/unconfirmed, and an absent target fact abstains.",
+      "probes": ["probable_teresa_lucia"],
+      "turns": [
+        {
+          "message": "¿Dónde vive la hija de Teresa?",
+          "expect": {
+            "intent": "fact_query",
+            "contains": ["Sobre Lucía", "probable", "Villamar"],
+            "not_contains": ["confirmado"],
+            "source_types": ["person", "fact", "relationship", "source"],
+            "usage_types_include": ["subject", "related", "probable_fact", "provenance"],
+            "usage_types_exclude": ["verified_fact"],
+            "require_source_keys": ["person:probe_teresa", "person:probe_lucia", "fact:probe_lucia_residence", "relationship:probe_lucia_teresa"]
+          }
+        },
+        {
+          "message": "¿A qué se dedica la hija de Teresa?",
+          "expect": {
+            "intent": "fact_query",
+            "contains": ["No tengo guardado ningún dato sobre eso."],
+            "not_contains": ["Villamar"],
+            "expect_no_sources": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "rf_unclassified_relation_probe",
+      "category": "related_fact",
+      "highlight": false,
+      "description": "Unclassified relationship probe does not disclose the target's fact via related_fact.",
+      "probes": ["unclassified_marta_ines"],
+      "turns": [
+        {
+          "message": "¿A qué se dedica la hija de Marta?",
+          "expect": {
+            "intent": "fact_query",
+            "contains": ["No tengo guardado"],
+            "not_contains": ["Inés", "pintora"],
+            "expect_no_sources": true
+          }
+        },
+        {
+          "message": "¿Dónde vive la hija de Marta?",
+          "expect": {
+            "intent": "fact_query",
+            "contains": ["No tengo guardado"],
+            "not_contains": ["Inés", "pintora"],
+            "expect_no_sources": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "rf_continuity_revoke_hop",
+      "category": "related_fact",
+      "highlight": true,
+      "description": "Revoking the relationship hop after a related_fact turn invalidates persisted continuity on the next protected turn.",
+      "probes": [],
+      "turns": [
+        {
+          "message": "¿A qué se dedica la hija de Carmen?",
+          "expect": {
+            "intent": "fact_query",
+            "contains": ["Sobre María", "maestra"],
+            "require_source_keys": ["person:maria", "fact:maria_occupation", "relationship:maria_carmen"]
+          },
+          "action_after": {
+            "action": "revoke_relationship",
+            "key": "relationship:maria_carmen"
+          }
+        },
+        {
+          "message": "Háblame sobre su infancia.",
+          "expect": {
+            "intent_not": ["fact_query"],
+            "not_contains": ["María", "maestra"],
+            "forbid_source_keys": ["person:maria", "fact:maria_occupation", "relationship:maria_carmen"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "rf_continuity_revoke_fact",
+      "category": "related_fact",
+      "highlight": false,
+      "description": "Revoking the fact after a related_fact turn also invalidates persisted continuity on the next protected turn.",
+      "probes": [],
+      "turns": [
+        {
+          "message": "¿A qué se dedica la hija de Carmen?",
+          "expect": {
+            "intent": "fact_query",
+            "contains": ["Sobre María", "maestra"],
+            "require_source_keys": ["person:maria", "fact:maria_occupation", "relationship:maria_carmen"]
+          },
+          "action_after": {
+            "action": "revoke_fact",
+            "key": "fact:maria_occupation"
+          }
+        },
+        {
+          "message": "Háblame sobre su infancia.",
+          "expect": {
+            "intent_not": ["fact_query"],
+            "not_contains": ["María", "maestra"],
+            "forbid_source_keys": ["person:maria", "fact:maria_occupation", "relationship:maria_carmen"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "mp_fishing_canonical_followup",
+      "category": "memory_participant",
+      "highlight": true,
+      "description": "Memory participant activity resolves Paco Navarro from the fishing memory and cites only person/memory evidence; an ordinary fishing memory follow-up still recalls the same memory.",
+      "probes": [],
+      "turns": [
+        {
+          "message": "¿Con quién iba Antonio a pescar?",
+          "expect": {
+            "intent": "memory_query",
+            "contains": ["Paco Navarro", "pesca", "Antonio"],
+            "source_types": ["person", "memory"],
+            "usage_types_include": ["subject", "related", "memory"],
+            "usage_types_exclude": ["verified_fact", "probable_fact"],
+            "require_source_keys": ["person:antonio", "person:paco", "memory:fishing"]
+          }
+        },
+        {
+          "message": "¿Te acuerdas de las tardes de pesca con Antonio?",
+          "expect": {
+            "intent": "memory_query",
+            "contains": ["pesca", "Antonio"],
+            "source_types": ["memory"],
+            "require_source_keys": ["memory:fishing"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "mp_fishing_variants",
+      "category": "memory_participant",
+      "highlight": false,
+      "description": "Spanish memory participant variants and alternative word order resolve the same target and memory.",
+      "probes": [],
+      "turns": [
+        {
+          "message": "con quien compartia antonio las tardes de pesca",
+          "expect": {
+            "intent": "memory_query",
+            "contains": ["Paco Navarro", "pesca"],
+            "source_types": ["person", "memory"],
+            "usage_types_include": ["subject", "related", "memory"],
+            "require_source_keys": ["person:antonio", "person:paco", "memory:fishing"]
+          }
+        },
+        {
+          "message": "¿Con quién iba a pescar Antonio?",
+          "expect": {
+            "intent": "memory_query",
+            "contains": ["Paco Navarro", "pesca"],
+            "source_types": ["person", "memory"],
+            "usage_types_include": ["subject", "related", "memory"],
+            "require_source_keys": ["person:antonio", "person:paco", "memory:fishing"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "mp_irrelevant_activity_abstains",
+      "category": "memory_participant",
+      "highlight": false,
+      "description": "Activities with no lexically relevant authorized memory abstain without generic fallback.",
+      "probes": [],
+      "turns": [
+        {
+          "message": "¿Con quién iba Antonio a bailar?",
+          "expect": {
+            "intent": "memory_query",
+            "contains": ["No tengo guardado ese recuerdo todavía."],
+            "not_contains": ["Paco"],
+            "expect_no_sources": true
+          }
+        },
+        {
+          "message": "¿Con quién iba Antonio al mercado?",
+          "expect": {
+            "intent": "memory_query",
+            "contains": ["No tengo guardado ese recuerdo todavía."],
+            "not_contains": ["Paco"],
+            "expect_no_sources": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "mp_event_only_excluded_then_positive",
+      "category": "memory_participant",
+      "highlight": false,
+      "description": "Event-only participation is never used by the memory-only participant path; a subsequent fishing turn still succeeds.",
+      "probes": [],
+      "turns": [
+        {
+          "message": "¿Con quién iba María a visitar?",
+          "expect": {
+            "intent": "memory_query",
+            "contains": ["No tengo guardado ese recuerdo todavía."],
+            "not_contains": ["Carmen"],
+            "expect_no_sources": true
+          }
+        },
+        {
+          "message": "¿Con quién iba Antonio a pescar?",
+          "expect": {
+            "intent": "memory_query",
+            "contains": ["Paco Navarro", "pesca"],
+            "source_types": ["person", "memory"],
+            "usage_types_include": ["subject", "related", "memory"],
+            "require_source_keys": ["person:antonio", "person:paco", "memory:fishing"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "mp_role_none_probe_then_positive",
+      "category": "memory_participant",
+      "highlight": false,
+      "description": "A memory participant with a NULL role is excluded by the adapter; the canonical fishing turn still succeeds afterward.",
+      "probes": ["role_none_elena"],
+      "turns": [
+        {
+          "message": "¿Con quién iba Antonio a nadar?",
+          "expect": {
+            "intent": "memory_query",
+            "contains": ["No tengo guardado ese recuerdo todavía."],
+            "not_contains": ["Elena"],
+            "expect_no_sources": true
+          }
+        },
+        {
+          "message": "¿Con quién iba Antonio a pescar?",
+          "expect": {
+            "intent": "memory_query",
+            "contains": ["Paco Navarro", "pesca"],
+            "source_types": ["person", "memory"],
+            "usage_types_include": ["subject", "related", "memory"],
+            "require_source_keys": ["person:antonio", "person:paco", "memory:fishing"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "mp_unknown_anchor_then_positive",
+      "category": "memory_participant",
+      "highlight": false,
+      "description": "Unknown participant anchor abstains; a known anchor in the next turn succeeds.",
+      "probes": [],
+      "turns": [
+        {
+          "message": "¿Con quién iba Eustaquio a pescar?",
+          "expect": {
+            "intent": "memory_query",
+            "contains": ["No tengo guardado"],
+            "not_contains": ["Paco"],
+            "expect_no_sources": true
+          }
+        },
+        {
+          "message": "¿Con quién iba Antonio a pescar?",
+          "expect": {
+            "intent": "memory_query",
+            "contains": ["Paco Navarro", "pesca"],
+            "source_types": ["person", "memory"],
+            "usage_types_include": ["subject", "related", "memory"],
+            "require_source_keys": ["person:antonio", "person:paco", "memory:fishing"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "person_javi_pronoun_continuity",
+      "category": "continuity",
+      "highlight": false,
+      "description": "Ordinary person query, pronoun follow-up and possessive follow-up keep the right subject without inventing data.",
+      "probes": [],
+      "turns": [
+        {
+          "message": "¿Quién es Javi?",
+          "expect": {
+            "intent": "person_query",
+            "contains": ["Javi", "nieto de Carmen"],
+            "source_types_include": ["person", "relationship"],
+            "require_source_keys": ["person:javi", "relationship:javi_carmen"]
+          }
+        },
+        {
+          "message": "¿Y él?",
+          "expect": {
+            "intent": "person_query",
+            "contains": ["Javi", "nieto de Carmen"],
+            "source_types_include": ["person", "relationship"],
+            "require_source_keys": ["person:javi", "relationship:javi_carmen"]
+          }
+        },
+        {
+          "message": "Háblame sobre su infancia.",
+          "expect": {
+            "intent": "fact_query",
+            "contains": ["No sé nada de la infancia de Javi todavía."],
+            "source_types": ["person"],
+            "require_source_keys": ["person:javi"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "fact_antonio_hobby_then_followup",
+      "category": "continuity",
+      "highlight": false,
+      "description": "Verified fact answer for Antonio followed by an honest no-data possessive follow-up.",
+      "probes": [],
+      "turns": [
+        {
+          "message": "¿Qué aficiones tiene Antonio?",
+          "expect": {
+            "intent": "fact_query",
+            "contains": ["pescar", "confirmado"],
+            "source_types_include": ["person", "fact", "source"],
+            "usage_types_include": ["subject", "verified_fact", "provenance"],
+            "require_source_keys": ["fact:antonio_hobby"]
+          }
+        },
+        {
+          "message": "Háblame sobre su infancia.",
+          "expect": {
+            "intent": "fact_query",
+            "contains": ["No sé nada de la infancia de Antonio todavía."],
+            "source_types": ["person"],
+            "require_source_keys": ["person:antonio"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "memory_dancing_then_cruise_abstention",
+      "category": "continuity",
+      "highlight": true,
+      "description": "PostgreSQL pgvector semantic recall returns the dancing memory only, then abstains honestly for a no-overlap cruise query (B3.0 parity).",
+      "probes": [],
+      "turns": [
+        {
+          "message": "¿Te acuerdas de cuando bailaban en el salón del pueblo?",
+          "expect": {
+            "intent": "memory_query",
+            "contains": ["bailaban", "salón"],
+            "source_types": ["memory"],
+            "usage_types_include": ["memory"],
+            "require_source_keys": ["memory:dancing"],
+            "forbid_source_keys": ["memory:fishing", "memory:move", "memory:maria_school", "memory:bread"]
+          }
+        },
+        {
+          "message": "¿Recuerdas aquel crucero?",
+          "expect": {
+            "intent": "memory_query",
+            "contains": ["No tengo guardado ese recuerdo todavía."],
+            "expect_no_sources": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "sensitive_hospital_then_pending_politics",
+      "category": "continuity",
+      "highlight": false,
+      "description": "High-sensitivity hospital memory and pending political fact are withheld with no sources or leaked narrative.",
+      "probes": [],
+      "turns": [
+        {
+          "message": "¿Te acuerdas del hospital?",
+          "expect": {
+            "intent": "memory_query",
+            "contains": ["No quiero inventar detalles"],
+            "not_contains": ["despedida", "hospital"],
+            "expect_no_sources": true,
+            "forbid_source_keys": ["memory:antonio_hospital"]
+          }
+        },
+        {
+          "message": "¿Qué opina Antonio de la política?",
+          "expect": {
+            "intent": "fact_query",
+            "contains": ["No tengo guardado ningún dato"],
+            "not_contains": ["Prefería no hablar de política"],
+            "source_types": ["person"],
+            "require_source_keys": ["person:antonio"],
+            "forbid_source_keys": ["fact:antonio_politics_pending"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "unknown_person_gap_then_known_person",
+      "category": "continuity",
+      "highlight": false,
+      "description": "Unknown person creates an observed knowledge gap with no sources; the next known person turn answers normally.",
+      "probes": [],
+      "turns": [
+        {
+          "message": "¿Quién era Eustaquio?",
+          "expect": {
+            "intent": "person_query",
+            "contains": ["No tengo guardado", "Eustaquio"],
+            "expect_no_sources": true,
+            "expect_gap": true
+          }
+        },
+        {
+          "message": "¿Quién es Javi?",
+          "expect": {
+            "intent": "person_query",
+            "contains": ["Javi", "nieto de Carmen"],
+            "source_types_include": ["person", "relationship"],
+            "require_source_keys": ["person:javi", "relationship:javi_carmen"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "event_maria_sunday_then_orientation",
+      "category": "continuity",
+      "highlight": false,
+      "description": "Confirmed future event is answered as confirmed (not completed); orientation uses the code clock with no sources.",
+      "probes": [],
+      "turns": [
+        {
+          "message": "¿Viene María el domingo?",
+          "expect": {
+            "intent": "event_query",
+            "contains": ["está confirmado", "Visita de María el domingo"],
+            "not_contains": ["se celebró"],
+            "source_types": ["person", "event"],
+            "usage_types_include": ["confirmed"],
+            "require_source_keys": ["person:maria", "event:maria_visit"]
+          }
+        },
+        {
+          "message": "¿Qué día es hoy?",
+          "expect": {
+            "intent": "orientation_query",
+            "contains": ["Hoy es"],
+            "expect_no_sources": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "general_chat_no_sources",
+      "category": "continuity",
+      "highlight": false,
+      "description": "Ordinary conversational turns stay source-free and do not trigger personal retrieval.",
+      "probes": [],
+      "turns": [
+        {
+          "message": "Hola, hoy hace un día precioso.",
+          "expect": {
+            "intent": "general_chat",
+            "expect_no_sources": true
+          }
+        },
+        {
+          "message": "Me apetece tomar un café.",
+          "expect": {
+            "intent": "general_chat",
+            "expect_no_sources": true
+          }
+        },
+        {
+          "message": "Cuéntame algo más.",
+          "expect": {
+            "intent": "general_chat",
+            "contains": ["Te escucho."],
+            "expect_no_sources": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "probable_paco_bread_then_fishing_memory",
+      "category": "continuity",
+      "highlight": false,
+      "description": "Probable fact is phrased as uncertain without memory leak; a following fishing memory query works normally.",
+      "probes": [],
+      "turns": [
+        {
+          "message": "¿A qué se dedicaba Paco?",
+          "expect": {
+            "intent": "fact_query",
+            "contains": ["panadero", "probable"],
+            "not_contains": ["recuerdo guardado"],
+            "source_types": ["person", "fact", "source"],
+            "usage_types_include": ["probable_fact", "provenance"],
+            "usage_types_exclude": ["verified_fact"],
+            "require_source_keys": ["fact:paco_occupation"]
+          }
+        },
+        {
+          "message": "¿Te acuerdas de las tardes de pesca con Antonio?",
+          "expect": {
+            "intent": "memory_query",
+            "contains": ["pesca", "Antonio"],
+            "source_types": ["memory"],
+            "require_source_keys": ["memory:fishing"]
+          }
+        }
+      ]
+    }
+  ]
+}
