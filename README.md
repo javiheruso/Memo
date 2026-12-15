@@ -934,12 +934,18 @@ full user text and ranks memories by similarity:
   fail-closed fallback to the deterministic embedder (see "Real embeddings
   provider" above).
 - `MemoryRepository.similarity_search` — the PostgreSQL/pgvector path
-  (`embedding <-> query`, L2 distance). It only matches memories that carry a
-  stored embedding.
+  (`embedding <=> query`, cosine distance, relevance `1 - distance`). It only
+  matches memories that carry a stored embedding with positive relevance.
 - SQLite fallback — the default test path. When the dialect is not PostgreSQL,
   `SemanticRetriever` scores the corpus in Python, embedding memories whose
   `embedding` is `NULL` on the fly from their title and narrative, so no
   vector-capable database is needed to run the suite.
+
+Query and candidate vectors are validated as finite, non-zero and within
+pgvector's `float4` (IEEE-754 float32) range before PostgreSQL binding or
+SQLite scoring, including on-the-fly fallback embeddings. Wrong-dimension,
+malformed, non-finite and out-of-range values (for example `1e39`) are treated
+as non-relevant instead of failing retrieval.
 
 Trust stays strict on this path: the sensitivity filter is applied *before*
 the requested limit on both engines (a SQL predicate on pgvector, a filter over

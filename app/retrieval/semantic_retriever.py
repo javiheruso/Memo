@@ -12,11 +12,16 @@ similarity hit, and every returned item keeps its database status so the
 context builder can tag it as a memory (never a fact).
 """
 
+import math
 import uuid
 from dataclasses import dataclass
 
 from app.domain.enums import MemoryStatus, SensitivityLevel
-from app.embeddings.base import Embedder, cosine_similarity
+from app.embeddings.base import (
+    Embedder,
+    cosine_similarity,
+    is_usable_embedding_vector,
+)
 from app.embeddings.memory_text import memory_search_text
 from app.models import Memory
 from app.policies.trust import (
@@ -26,6 +31,18 @@ from app.policies.trust import (
 from app.repositories.memory import MemoryRepository
 
 _FALLBACK_CORPUS_LIMIT = 1000
+
+
+def _rank_relevant(scored: list[tuple[Memory, float]]) -> list[tuple[Memory, float]]:
+    """Keep positive relevance and apply deterministic tie ordering."""
+    return sorted(
+        (
+            (memory, score)
+            for memory, score in scored
+            if math.isfinite(score) and score > 0.0
+        ),
+        key=lambda pair: (-pair[1], str(pair[0].id)),
+    )
 
 
 @dataclass(frozen=True)
@@ -58,6 +75,8 @@ class SemanticRetriever:
         allowed_roles: frozenset[str] | None = None,
     ) -> SemanticSearchResult:
         query_vector = await self._embedder.embed(query)
+        if not is_usable_embedding_vector(query_vector):
+            return SemanticSearchResult(hits=[], filtered_count=0)
         filters_active = (
             memory_statuses is not None
             or authorized_person_ids is not None
@@ -75,12 +94,13 @@ class SemanticRetriever:
                 authorized_person_ids=authorized_person_ids,
                 allowed_roles=allowed_roles,
             )
+            scored = _rank_relevant(scored)
             if filters_active:
                 # Protected rows with a NULL embedding cannot participate in
                 # pgvector's distance ordering. Fetch only SQL-admissible ones
-                # (before any embedding call) and score them like SQLite, so
-                # filtered PostgreSQL and SQLite paths have the same eligible
-                # corpus without weakening admission.
+                # (before any embedding call) and score them with the same
+                # cosine relevance rule as SQLite, so stored and no-vector
+                # candidates are comparable and merge deterministically.
                 missing = await self._memory_repo.list_admissible_without_embeddings(
                     limit=_FALLBACK_CORPUS_LIMIT,
                     memory_statuses=memory_statuses,
@@ -89,14 +109,13 @@ class SemanticRetriever:
                     allowed_roles=allowed_roles,
                 )
                 if missing:
-                    scored = sorted(
+                    scored = _rank_relevant(
                         [
                             *scored,
                             *(await self._score_candidates(query_vector, missing)),
-                        ],
-                        key=lambda pair: pair[1],
-                        reverse=True,
-                    )[:limit]
+                        ]
+                    )
+            scored = scored[:limit]
             safe, filtered = filter_sensitive_memories(
                 [memory for memory, _ in scored], max_level
             )
@@ -169,6 +188,8 @@ class SemanticRetriever:
     async def _score_candidates(
         self, query_vector: list[float], candidates: list[Memory]
     ) -> list[tuple[Memory, float]]:
+        if not is_usable_embedding_vector(query_vector):
+            return []
         scored: list[tuple[Memory, float]] = []
         for memory in candidates:
             vector = memory.embedding
@@ -176,8 +197,12 @@ class SemanticRetriever:
                 vector = await self._embedder.embed(
                     memory_search_text(title=memory.title, narrative=memory.narrative)
                 )
-            score = cosine_similarity(query_vector, vector)
-            if score > 0.0:
+            if not is_usable_embedding_vector(vector):
+                continue
+            try:
+                score = cosine_similarity(query_vector, vector)
+            except (TypeError, ValueError, OverflowError):
+                continue
+            if math.isfinite(score) and score > 0.0:
                 scored.append((memory, score))
-        scored.sort(key=lambda pair: pair[1], reverse=True)
-        return scored
+        return _rank_relevant(scored)

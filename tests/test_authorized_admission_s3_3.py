@@ -37,6 +37,7 @@ from app.models import (
     Memory,
     Message,
 )
+from app.models.memory import EMBEDDING_DIMENSIONS
 from app.relational.retriever import AuthorizedScope
 from app.repositories.conversation import ConversationRepository, ResponseSourceRef
 from app.repositories.event import EventRepository
@@ -295,7 +296,7 @@ class _FixedEmbedder(Embedder):
         for marker, vector in self._vectors.items():
             if marker in folded:
                 return vector
-        return [0.0, 1.0]
+        return [0.0, 1.0] + [0.0] * (EMBEDDING_DIMENSIONS - 2)
 
 
 # ---------------------------------------------------------------------------
@@ -833,10 +834,11 @@ async def test_semantic_visibility_filters_run_before_rank_limit(
             people=[(subject_id, "friend"), (other_id, "friend")],
         ),
     ]
+    zero_tail = [0.0] * (EMBEDDING_DIMENSIONS - 2)
     embedder = _FixedEmbedder(
         {
-            "recall": [1.0, 0.0],
-            "allowed": [0.9, 0.1],
+            "recall": [1.0, 0.0, *zero_tail],
+            "allowed": [0.9, 0.1, *zero_tail],
         }
     )
     retriever = SemanticRetriever(

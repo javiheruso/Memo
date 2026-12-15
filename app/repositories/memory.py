@@ -1,9 +1,11 @@
+import math
 import uuid
 
 from sqlalchemy import bindparam, exists, select, update
 from sqlalchemy.orm import joinedload, selectinload
 
 from app.domain.enums import MemoryStatus, SensitivityLevel
+from app.embeddings.base import is_usable_embedding_vector
 from app.models import Memory, MemoryPerson
 from app.repositories.base import SQLRepository
 from app.schemas.memory import MemoryCreate
@@ -109,10 +111,11 @@ class MemoryRepository(SQLRepository[Memory]):
     ) -> list[tuple[Memory, float]]:
         """Nearest-neighbor memories on PostgreSQL via pgvector.
 
-        Returns ``(memory, similarity)`` pairs ordered by descending
-        similarity. ``similarity`` is derived from the L2 distance so higher
-        is better, matching the cosine scoring used by the SQLite fallback.
-        Memories without a stored embedding are never matched.
+        Returns ``(memory, similarity)`` pairs ordered by descending cosine
+        similarity. ``similarity`` is ``1 - cosine_distance``, matching the
+        cosine scoring used by the SQLite fallback; non-positive relevance is
+        excluded in SQL before ``ORDER BY``/``LIMIT``. Memories without a stored
+        embedding, or with an unusable query/vector, are never matched.
 
         When visibility filters are provided, they are part of the query before
         the neighbour ``limit`` so protected rows can never consume final slots.
@@ -121,6 +124,8 @@ class MemoryRepository(SQLRepository[Memory]):
             raise UnsupportedVectorSearch(
                 "pgvector similarity search requires a PostgreSQL dialect"
             )
+        if not is_usable_embedding_vector(query_vector):
+            return []
         clauses = _memory_visibility_clauses(
             memory_statuses=memory_statuses,
             sensitivity_levels=sensitivity_levels,
@@ -129,15 +134,25 @@ class MemoryRepository(SQLRepository[Memory]):
         )
         if clauses is None:
             return []
-        distance_expr = Memory.embedding.l2_distance(query_vector)
+        distance_expr = Memory.embedding.cosine_distance(query_vector)
         stmt = (
             select(Memory, distance_expr.label("distance"))
-            .where(Memory.embedding.is_not(None), *clauses)
+            .where(
+                Memory.embedding.is_not(None),
+                *clauses,
+                distance_expr < 1.0,
+            )
             .options(*self.load_options)
+            .order_by(distance_expr, Memory.id)
+            .limit(limit)
         )
-        stmt = stmt.order_by(distance_expr).limit(limit)
         rows = (await self._session.execute(stmt)).all()
-        return [(memory, 1.0 / (1.0 + float(distance))) for memory, distance in rows]
+        results: list[tuple[Memory, float]] = []
+        for memory, distance in rows:
+            similarity = 1.0 - float(distance)
+            if math.isfinite(similarity) and similarity > 0.0:
+                results.append((memory, similarity))
+        return results
 
     async def _list_admissible(
         self,
