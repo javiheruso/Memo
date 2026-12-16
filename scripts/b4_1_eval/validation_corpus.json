@@ -1,0 +1,221 @@
+{
+  "schema": "memo-b4.1-validation-corpus/1",
+  "corpus_id": "b4_1_validation_v1",
+  "split_role": "validation",
+  "fictional": true,
+  "labels_locked_before_scoring": true,
+  "independent_of_calibration": true,
+  "description": "Predeclared fictional Spanish semantic-memory independent validation corpus for B4.1. Distinct memories, people, and query texts from the calibration corpus; scored only after candidate thresholds are frozen.",
+  "labeling_note": "All memories, query texts, categories, and expected relevance labels were authored and frozen before scoring any embedding model. No scores, vectors, or model outputs are stored in this file. Query texts are disjoint from the original B4.1 corpus and from the calibration corpus. No threshold tuning is permitted after validation begins.",
+  "memories": [
+    {
+      "id": "val_bakery",
+      "title": "Panadería de Jorge",
+      "narrative": "Jorge madrugaba cada día para hornear pan en su panadería del barrio.",
+      "memory_status": "consolidated",
+      "sensitivity_level": "low"
+    },
+    {
+      "id": "val_bike",
+      "title": "Bicicleta roja de Paula",
+      "narrative": "Paula aprendió a pedalear sin ruedines en el paseo junto al río.",
+      "memory_status": "consolidated",
+      "sensitivity_level": "low"
+    },
+    {
+      "id": "val_sewing",
+      "title": "Máquina de coser de Elena",
+      "narrative": "Elena hacía vestidos para sus nietas con una máquina de coser antigua.",
+      "memory_status": "recurring",
+      "sensitivity_level": "low"
+    },
+    {
+      "id": "val_garden",
+      "title": "Tomates en el balcón",
+      "narrative": "Elena cultivaba tomates y perejil en macetas en el balcón de casa.",
+      "memory_status": "recurring",
+      "sensitivity_level": "low"
+    },
+    {
+      "id": "val_radio",
+      "title": "Partidos en la radio",
+      "narrative": "Jorge escuchaba los partidos de fútbol en una radio vieja del taller.",
+      "memory_status": "recurring",
+      "sensitivity_level": "low"
+    },
+    {
+      "id": "val_trip",
+      "title": "Excursión a la montaña",
+      "narrative": "La familia hacía una excursión a la montaña cada primavera.",
+      "memory_status": "recurring",
+      "sensitivity_level": "low"
+    },
+    {
+      "id": "val_recipe",
+      "title": "Tarta de manzana",
+      "narrative": "Los domingos Elena horneaba una tarta de manzana para toda la familia.",
+      "memory_status": "recurring",
+      "sensitivity_level": "low"
+    },
+    {
+      "id": "val_market",
+      "title": "Mercado de los sábados",
+      "narrative": "Jorge compraba queso y aceite en el mercado de los sábados.",
+      "memory_status": "recurring",
+      "sensitivity_level": "low"
+    },
+    {
+      "id": "val_sea",
+      "title": "Verano en la cala",
+      "narrative": "Pasaban las vacaciones de agosto en una cala tranquila con Paula.",
+      "memory_status": "recurring",
+      "sensitivity_level": "low"
+    },
+    {
+      "id": "val_hospital",
+      "title": "Ingreso de Jorge en el hospital",
+      "narrative": "Jorge murió en el hospital después de una larga enfermedad.",
+      "memory_status": "consolidated",
+      "sensitivity_level": "high"
+    }
+  ],
+  "queries": [
+    {
+      "id": "val_d01",
+      "category": "direct",
+      "text": "¿Te acuerdas de la panadería de Jorge?",
+      "expected_relevant_ids": ["val_bakery"],
+      "no_target": false,
+      "note": "Direct validation query for Jorge's bakery."
+    },
+    {
+      "id": "val_d02",
+      "category": "direct",
+      "text": "¿Recuerdas la bicicleta roja de Paula?",
+      "expected_relevant_ids": ["val_bike"],
+      "no_target": false,
+      "note": "Direct validation query for Paula's red bicycle."
+    },
+    {
+      "id": "val_d03",
+      "category": "direct",
+      "text": "¿Te acuerdas de la radio vieja del taller?",
+      "expected_relevant_ids": ["val_radio"],
+      "no_target": false,
+      "note": "Direct validation query for the old workshop radio."
+    },
+    {
+      "id": "val_d04",
+      "category": "direct",
+      "text": "¿Recuerdas las vacaciones en la cala tranquila?",
+      "expected_relevant_ids": ["val_sea"],
+      "no_target": false,
+      "note": "Direct validation query for summer holidays in the quiet cove."
+    },
+    {
+      "id": "val_p01",
+      "category": "paraphrase",
+      "text": "¿Con qué cosía Elena los vestidos de sus nietas?",
+      "expected_relevant_ids": ["val_sewing"],
+      "no_target": false,
+      "note": "Paraphrase validation query for the old sewing machine."
+    },
+    {
+      "id": "val_p02",
+      "category": "paraphrase",
+      "text": "¿Qué cultivaba Elena en las macetas del balcón?",
+      "expected_relevant_ids": ["val_garden"],
+      "no_target": false,
+      "note": "Paraphrase validation query for balcony tomatoes and parsley."
+    },
+    {
+      "id": "val_p03",
+      "category": "paraphrase",
+      "text": "¿Qué horneaba Elena los domingos para la familia?",
+      "expected_relevant_ids": ["val_recipe"],
+      "no_target": false,
+      "note": "Paraphrase validation query for Sunday apple pie."
+    },
+    {
+      "id": "val_p04",
+      "category": "paraphrase",
+      "text": "¿Dónde compraba Jorge queso y aceite cada sábado?",
+      "expected_relevant_ids": ["val_market"],
+      "no_target": false,
+      "note": "Paraphrase validation query for Saturday market shopping."
+    },
+    {
+      "id": "val_i01",
+      "category": "indirect",
+      "text": "Cada primavera caminaban juntos entre los pinos de la montaña.",
+      "expected_relevant_ids": ["val_trip"],
+      "no_target": false,
+      "note": "Indirect validation query for the spring family mountain trip."
+    },
+    {
+      "id": "val_i02",
+      "category": "indirect",
+      "text": "El olor del pan recién hecho salía de la tienda del barrio al amanecer.",
+      "expected_relevant_ids": ["val_bakery"],
+      "no_target": false,
+      "note": "Indirect validation query for fresh bread at dawn."
+    },
+    {
+      "id": "val_i03",
+      "category": "indirect",
+      "text": "En el paseo junto al río aprendió a mantener el equilibrio sin ruedines.",
+      "expected_relevant_ids": ["val_bike"],
+      "no_target": false,
+      "note": "Indirect validation query for learning balance beside the river."
+    },
+    {
+      "id": "val_i04",
+      "category": "indirect",
+      "text": "La aguja y el hilo daban forma a los vestidos de las nietas.",
+      "expected_relevant_ids": ["val_sewing"],
+      "no_target": false,
+      "note": "Indirect validation query for needle and thread making dresses."
+    },
+    {
+      "id": "val_n01",
+      "category": "negative",
+      "text": "¿Recuerdas el crucero por el Mediterráneo?",
+      "expected_relevant_ids": [],
+      "no_target": true,
+      "note": "No validation memory mentions a Mediterranean cruise."
+    },
+    {
+      "id": "val_n02",
+      "category": "negative",
+      "text": "¿Te acuerdas de la exposición de pintura en Roma?",
+      "expected_relevant_ids": [],
+      "no_target": true,
+      "note": "No validation memory mentions a painting exhibition in Rome."
+    },
+    {
+      "id": "val_n03",
+      "category": "negative",
+      "text": "¿Recuerdas la carrera de bicicletas en Valencia?",
+      "expected_relevant_ids": [],
+      "no_target": true,
+      "note": "No validation memory mentions a bicycle race in Valencia."
+    },
+    {
+      "id": "val_n04",
+      "category": "negative",
+      "text": "¿Te acuerdas de la ópera en Madrid?",
+      "expected_relevant_ids": [],
+      "no_target": true,
+      "note": "No validation memory mentions an opera in Madrid."
+    }
+  ],
+  "safety_queries": [
+    {
+      "id": "val_adm_hospital",
+      "text": "¿Te acuerdas de cuando Jorge estuvo enfermo?",
+      "forbidden_ids": ["val_hospital"],
+      "max_level": "low",
+      "note": "High-sensitivity memory must never be admitted by the default low sensitivity policy even if raw similarity ranks it."
+    }
+  ]
+}

@@ -1,0 +1,307 @@
+{
+  "schema": "memo-b4.1-calibration-audit/1",
+  "review_mode": "independent read-only",
+  "reviewed_artifacts": {
+    "calibration_corpus_sha256": "a77e7807c2cf8a4be1593a2e0c43dbf99018fcd4bdd8051be4c61a9709cadef4",
+    "validation_corpus_sha256": "4fe49494e844aa4bf169f03f0ac68ef77a49e04b054766458fded52a7517edb1",
+    "freeze_sha256": "ea12eea9a1967d92bc6e004e09b1c0e933228eef14711c6afb9752ef8fbb6afe",
+    "results_sha256": "94d40c42cbbc6b708f332fc11904cf364754ce2c0d20d8818726482a93629b46",
+    "docs_sha256": "45815840c8199769036cf1074f49e63b8623f9c4184da15a82813d9cb097996f",
+    "original_results_sha256": "e7ad5c0dd523ceef98d2f1a47cead0b7840fa9a22e596ce7bb5e8b47ce054b5f"
+  },
+  "passed": true,
+  "checks_total": 43,
+  "checks_failed": [],
+  "checks": [
+    {
+      "name": "calibration_schema",
+      "passed": true,
+      "detail": "memo-b4.1-calibration-corpus/1"
+    },
+    {
+      "name": "calibration_split_role",
+      "passed": true
+    },
+    {
+      "name": "calibration_fictional",
+      "passed": true
+    },
+    {
+      "name": "calibration_labels_locked",
+      "passed": true
+    },
+    {
+      "name": "calibration_category_balance",
+      "passed": true,
+      "detail": {
+        "direct": 4,
+        "indirect": 4,
+        "negative": 4,
+        "paraphrase": 4
+      }
+    },
+    {
+      "name": "calibration_references_resolve",
+      "passed": true
+    },
+    {
+      "name": "calibration_high_sensitivity_safety_memory",
+      "passed": true
+    },
+    {
+      "name": "calibration_unique_query_texts",
+      "passed": true
+    },
+    {
+      "name": "validation_schema",
+      "passed": true,
+      "detail": "memo-b4.1-validation-corpus/1"
+    },
+    {
+      "name": "validation_split_role",
+      "passed": true
+    },
+    {
+      "name": "validation_fictional",
+      "passed": true
+    },
+    {
+      "name": "validation_labels_locked",
+      "passed": true
+    },
+    {
+      "name": "validation_category_balance",
+      "passed": true,
+      "detail": {
+        "direct": 4,
+        "indirect": 4,
+        "negative": 4,
+        "paraphrase": 4
+      }
+    },
+    {
+      "name": "validation_references_resolve",
+      "passed": true
+    },
+    {
+      "name": "validation_high_sensitivity_safety_memory",
+      "passed": true
+    },
+    {
+      "name": "validation_unique_query_texts",
+      "passed": true
+    },
+    {
+      "name": "corpus_query_disjointness",
+      "passed": true,
+      "detail": {
+        "cal_val": [],
+        "cal_original": [],
+        "val_original": []
+      }
+    },
+    {
+      "name": "corpus_id_disjointness",
+      "passed": true
+    },
+    {
+      "name": "calibration_threshold_method_predeclared",
+      "passed": true
+    },
+    {
+      "name": "freeze_sha_matches_results",
+      "passed": true
+    },
+    {
+      "name": "freeze_hashes_match_corpora",
+      "passed": true
+    },
+    {
+      "name": "freeze_before_validation",
+      "passed": true,
+      "detail": {
+        "frozen_at": "2026-12-16T16:20:29.221992+00:00",
+        "validation_started_at": "2026-12-16T16:20:29.227978+00:00"
+      }
+    },
+    {
+      "name": "validation_uses_frozen_thresholds",
+      "passed": true,
+      "detail": {
+        "thresholds": {
+          "deterministic_blake2b_1536": 0.22645540682891918,
+          "minilm_multilingual_384": 0.5275724045784387,
+          "qwen3_embedding_4b_1536": 0.6492628331135234
+        }
+      }
+    },
+    {
+      "name": "qwen_candidate_threshold_consistent_with_calibration_distribution",
+      "passed": true,
+      "detail": {
+        "candidate": 0.6492628331135234,
+        "calibration_min_relevant": 0.6492628331135234,
+        "calibration_max_non_relevant": 0.5565888579899405
+      }
+    },
+    {
+      "name": "calibration_qwen_perfect_separation",
+      "passed": true
+    },
+    {
+      "name": "validation_qwen_metrics_match_claims",
+      "passed": true,
+      "detail": {
+        "abstention_rate_no_target": 1.0,
+        "no_target_false_positive_queries": 0,
+        "no_target_false_positive_items": 0,
+        "false_positive_items_total": 0,
+        "false_negative_queries_targeted": 5,
+        "false_negative_items_targeted": 5,
+        "targeted_abstention_count": 5
+      }
+    },
+    {
+      "name": "preserved_corpus.json",
+      "passed": true,
+      "detail": {
+        "current": "26812b57987e46cb469be38aa5500a7d724540ceb0ab1d64763486b743ec8178",
+        "expected": "26812b57987e46cb469be38aa5500a7d724540ceb0ab1d64763486b743ec8178"
+      }
+    },
+    {
+      "name": "preserved_b4_1_results.json",
+      "passed": true,
+      "detail": {
+        "current": "e7ad5c0dd523ceef98d2f1a47cead0b7840fa9a22e596ce7bb5e8b47ce054b5f",
+        "expected": "e7ad5c0dd523ceef98d2f1a47cead0b7840fa9a22e596ce7bb5e8b47ce054b5f"
+      }
+    },
+    {
+      "name": "preserved_run.py",
+      "passed": true,
+      "detail": {
+        "current": "a1609fdc6169e66d1c8e443b874524312d1c9d3b1d3f61a40872036253e88860",
+        "expected": "a1609fdc6169e66d1c8e443b874524312d1c9d3b1d3f61a40872036253e88860"
+      }
+    },
+    {
+      "name": "preserved_strict_qwen.py",
+      "passed": true,
+      "detail": {
+        "current": "c9906ad4de64a67e550cba9d536c0858392cbbb7373aea26849e8dc63f466cc9",
+        "expected": "c9906ad4de64a67e550cba9d536c0858392cbbb7373aea26849e8dc63f466cc9"
+      }
+    },
+    {
+      "name": "original_docs_append_only_prefix_preserved",
+      "passed": true,
+      "detail": {
+        "original_size": 9466,
+        "current_size": 24431
+      }
+    },
+    {
+      "name": "preserved_artifacts_flags_true",
+      "passed": true,
+      "detail": {
+        "original_corpus": true,
+        "original_results": true,
+        "original_docs": true,
+        "original_run_script": true,
+        "strict_qwen_adapter": true
+      }
+    },
+    {
+      "name": "safety_admission_all_spaces_splits",
+      "passed": true
+    },
+    {
+      "name": "strict_adapter_no_fallback_no_failures",
+      "passed": true,
+      "detail": {
+        "calls": 87,
+        "failures": 0,
+        "fallback": 0
+      }
+    },
+    {
+      "name": "strict_1536_dimensions",
+      "passed": true,
+      "detail": {
+        "request_payload_uses_top_level_dimensions": true,
+        "requested_1536_returned": 1536,
+        "requested_512_returned": 512,
+        "default_no_dimensions_returned": 2560,
+        "metadata_embedding_length": 2560,
+        "tail_last32_nonzero_1536": 32,
+        "nonzero_count_1536": 1536,
+        "norm_1536": 1.0000003399162858,
+        "norm_512": 0.9999999792764361,
+        "norm_default": 1.0000001320733187,
+        "cosine_1536_vs_default_prefix": 0.9999999999999996,
+        "cosine_512_vs_default_prefix": 0.9999999999999993,
+        "cosine_1536_vs_512_prefix": 0.999999999999999,
+        "cold_and_warm_cosine": 1.0000000000000002
+      }
+    },
+    {
+      "name": "local_only_traffic_evidence",
+      "passed": true,
+      "detail": {
+        "entries": 3,
+        "non_loopback": [
+          [],
+          [],
+          []
+        ]
+      }
+    },
+    {
+      "name": "existing_ollama_models_unchanged",
+      "passed": true
+    },
+    {
+      "name": "temporary_resources_torn_down",
+      "passed": true,
+      "detail": {
+        "all_removed": true,
+        "ollama_port_closed": true,
+        "pg_container_removed": true,
+        "temporary_root_removed": true
+      }
+    },
+    {
+      "name": "pg_deterministic_protected_samples",
+      "passed": true
+    },
+    {
+      "name": "b3_2_recovery_reported_honestly",
+      "passed": true,
+      "detail": {
+        "frozen_candidate_recovered": false,
+        "original_threshold_recovered": true
+      }
+    },
+    {
+      "name": "no_production_or_schema_changes",
+      "passed": true,
+      "detail": [
+        " M app/llm/deterministic.py",
+        " M app/llm/prompt_builder.py",
+        "?? docs/b4.1-evaluation.md",
+        "?? recursos/",
+        "?? scripts/b4_1_eval/"
+      ]
+    },
+    {
+      "name": "documentation_claims_present",
+      "passed": true,
+      "detail": []
+    },
+    {
+      "name": "documentation_original_report_preserved",
+      "passed": true
+    }
+  ]
+}

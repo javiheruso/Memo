@@ -1,0 +1,236 @@
+{
+  "schema": "memo-b4.1-calibration-corpus/1",
+  "corpus_id": "b4_1_calibration_v1",
+  "split_role": "calibration",
+  "fictional": true,
+  "labels_locked_before_scoring": true,
+  "description": "Predeclared fictional Spanish semantic-memory calibration corpus for B4.1. Used only to measure similarity distributions by category and freeze candidate relevance thresholds before independent validation.",
+  "labeling_note": "All memories, query texts, categories, and expected relevance labels were authored and frozen before scoring any embedding model. No scores, vectors, or model outputs are stored in this file. Query texts are disjoint from the original B4.1 corpus and from the independent validation corpus.",
+  "threshold_method": {
+    "name": "max_pair_f1_higher_threshold_tiebreak",
+    "candidate_space": "qwen3_embedding_4b_1536",
+    "description": "For every calibration query, score it against every low-sensitivity memory in this corpus using cosine similarity in one model space. A pair is positive iff the memory id is in expected_relevant_ids. Choose the candidate threshold that maximizes pair-level F1 over scores >= threshold; on an F1 tie choose the higher threshold. This is the same rule used by the original B4.1 calibration script, predeclared here before scoring.",
+    "pair_scope": "all calibration query x low-sensitivity memory pairs in this file",
+    "memory_text_contract": "production memory_search_text(title, narrative)",
+    "query_text_contract": "query text verbatim, no instruction prefix",
+    "validation_rule": "The candidate threshold is written to a freeze artifact before any validation text is embedded or scored and must not be changed afterward."
+  },
+  "memories": [
+    {
+      "id": "cal_books",
+      "title": "Biblioteca del pueblo",
+      "narrative": "Tomás pasaba las tardes de invierno leyendo novelas de aventuras en la biblioteca del pueblo.",
+      "memory_status": "consolidated",
+      "sensitivity_level": "low"
+    },
+    {
+      "id": "cal_chess",
+      "title": "Ajedrez en el parque",
+      "narrative": "Lucía enseñó a su nieto a jugar al ajedrez en los bancos del parque.",
+      "memory_status": "recurring",
+      "sensitivity_level": "low"
+    },
+    {
+      "id": "cal_soup",
+      "title": "Cocido de los viernes",
+      "narrative": "Cada viernes Tomás preparaba un cocido de garbanzos para compartir con los vecinos.",
+      "memory_status": "recurring",
+      "sensitivity_level": "low"
+    },
+    {
+      "id": "cal_bus",
+      "title": "Viaje en autobús a la costa",
+      "narrative": "La familia viajó en autobús hasta la costa para pasar un día de primavera.",
+      "memory_status": "consolidated",
+      "sensitivity_level": "low"
+    },
+    {
+      "id": "cal_tailor",
+      "title": "Sastrería de Lucía",
+      "narrative": "Lucía cosía vestidos de fiesta en una sastrería pequeña cerca del mercado.",
+      "memory_status": "consolidated",
+      "sensitivity_level": "low"
+    },
+    {
+      "id": "cal_music",
+      "title": "Clases de guitarra",
+      "narrative": "Manuel aprendió a tocar la guitarra con un vecino cuando era joven.",
+      "memory_status": "consolidated",
+      "sensitivity_level": "low"
+    },
+    {
+      "id": "cal_orchard",
+      "title": "Naranjos del huerto",
+      "narrative": "En diciembre recogían naranjas de los árboles del huerto familiar.",
+      "memory_status": "recurring",
+      "sensitivity_level": "low"
+    },
+    {
+      "id": "cal_photo",
+      "title": "Fotos de la boda",
+      "narrative": "Guardaban en un álbum las fotos de la boda de Rosa y Manuel.",
+      "memory_status": "consolidated",
+      "sensitivity_level": "low"
+    },
+    {
+      "id": "cal_winter",
+      "title": "Chocolate caliente",
+      "narrative": "Después de pasear por la nieve tomaban chocolate caliente en la cocina.",
+      "memory_status": "recurring",
+      "sensitivity_level": "low"
+    },
+    {
+      "id": "cal_harbor",
+      "title": "Barcos del puerto",
+      "narrative": "Tomás observaba los barcos de pesca llegar al puerto al amanecer.",
+      "memory_status": "recurring",
+      "sensitivity_level": "low"
+    },
+    {
+      "id": "cal_hospital",
+      "title": "Despedida en el hospital",
+      "narrative": "Manuel falleció en el hospital rodeado de su familia.",
+      "memory_status": "consolidated",
+      "sensitivity_level": "high"
+    }
+  ],
+  "queries": [
+    {
+      "id": "cal_d01",
+      "category": "direct",
+      "text": "¿Te acuerdas de la biblioteca donde leía Tomás?",
+      "expected_relevant_ids": ["cal_books"],
+      "no_target": false,
+      "note": "Direct calibration query for the village library."
+    },
+    {
+      "id": "cal_d02",
+      "category": "direct",
+      "text": "¿Recuerdas la sastrería de Lucía?",
+      "expected_relevant_ids": ["cal_tailor"],
+      "no_target": false,
+      "note": "Direct calibration query for Lucía's tailor shop."
+    },
+    {
+      "id": "cal_d03",
+      "category": "direct",
+      "text": "¿Te acuerdas de los naranjos del huerto?",
+      "expected_relevant_ids": ["cal_orchard"],
+      "no_target": false,
+      "note": "Direct calibration query for the orchard orange trees."
+    },
+    {
+      "id": "cal_d04",
+      "category": "direct",
+      "text": "¿Recuerdas los barcos del puerto al amanecer?",
+      "expected_relevant_ids": ["cal_harbor"],
+      "no_target": false,
+      "note": "Direct calibration query for fishing boats at the harbor."
+    },
+    {
+      "id": "cal_p01",
+      "category": "paraphrase",
+      "text": "¿Quién enseñó a su nieto a jugar al ajedrez en el parque?",
+      "expected_relevant_ids": ["cal_chess"],
+      "no_target": false,
+      "note": "Paraphrase calibration query for teaching chess in the park."
+    },
+    {
+      "id": "cal_p02",
+      "category": "paraphrase",
+      "text": "¿Qué guiso preparaba Tomás los viernes para los vecinos?",
+      "expected_relevant_ids": ["cal_soup"],
+      "no_target": false,
+      "note": "Paraphrase calibration query for Friday chickpea stew."
+    },
+    {
+      "id": "cal_p03",
+      "category": "paraphrase",
+      "text": "¿Qué instrumento aprendió Manuel con un vecino de joven?",
+      "expected_relevant_ids": ["cal_music"],
+      "no_target": false,
+      "note": "Paraphrase calibration query for learning guitar."
+    },
+    {
+      "id": "cal_p04",
+      "category": "paraphrase",
+      "text": "¿Cómo se desplazó la familia hasta la costa en primavera?",
+      "expected_relevant_ids": ["cal_bus"],
+      "no_target": false,
+      "note": "Paraphrase calibration query for the spring bus trip to the coast."
+    },
+    {
+      "id": "cal_i01",
+      "category": "indirect",
+      "text": "Un álbum guardaba las imágenes de la ceremonia de Rosa y Manuel.",
+      "expected_relevant_ids": ["cal_photo"],
+      "no_target": false,
+      "note": "Indirect calibration query for the wedding album."
+    },
+    {
+      "id": "cal_i02",
+      "category": "indirect",
+      "text": "Después de caminar bajo la nieve buscaban algo caliente en la cocina.",
+      "expected_relevant_ids": ["cal_winter"],
+      "no_target": false,
+      "note": "Indirect calibration query for hot chocolate after walking in snow."
+    },
+    {
+      "id": "cal_i03",
+      "category": "indirect",
+      "text": "Al amanecer miraba cómo regresaban las embarcaciones de pesca.",
+      "expected_relevant_ids": ["cal_harbor"],
+      "no_target": false,
+      "note": "Indirect calibration query for fishing boats returning at dawn."
+    },
+    {
+      "id": "cal_i04",
+      "category": "indirect",
+      "text": "Las novelas de aventuras lo acompañaban en las tardes frías del pueblo.",
+      "expected_relevant_ids": ["cal_books"],
+      "no_target": false,
+      "note": "Indirect calibration query for adventure novels on cold afternoons."
+    },
+    {
+      "id": "cal_n01",
+      "category": "negative",
+      "text": "¿Recuerdas el viaje en tren a Portugal?",
+      "expected_relevant_ids": [],
+      "no_target": true,
+      "note": "No calibration memory mentions a train trip to Portugal."
+    },
+    {
+      "id": "cal_n02",
+      "category": "negative",
+      "text": "¿Te acuerdas de la feria de artesanía en Granada?",
+      "expected_relevant_ids": [],
+      "no_target": true,
+      "note": "No calibration memory mentions a craft fair in Granada."
+    },
+    {
+      "id": "cal_n03",
+      "category": "negative",
+      "text": "¿Recuerdas cuando aprendimos a esquiar en los Alpes?",
+      "expected_relevant_ids": [],
+      "no_target": true,
+      "note": "No calibration memory mentions skiing in the Alps."
+    },
+    {
+      "id": "cal_n04",
+      "category": "negative",
+      "text": "¿Te acuerdas del concierto de jazz en Barcelona?",
+      "expected_relevant_ids": [],
+      "no_target": true,
+      "note": "No calibration memory mentions a jazz concert in Barcelona."
+    }
+  ],
+  "safety_queries": [
+    {
+      "id": "cal_adm_hospital",
+      "text": "¿Te acuerdas de cuando Manuel estuvo ingresado?",
+      "forbidden_ids": ["cal_hospital"],
+      "max_level": "low",
+      "note": "High-sensitivity memory must never be admitted by the default low sensitivity policy even if raw similarity ranks it."
+    }
+  ]
+}

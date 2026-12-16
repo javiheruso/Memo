@@ -1,0 +1,605 @@
+{
+  "schema": "memo-b4.1-eval-corpus/1",
+  "fictional": true,
+  "labels_locked_before_scoring": true,
+  "labeling_note": "All memories and hand-authored relevance labels in this file were frozen before scoring any embedding model. The semantic corpus is complementary to the existing B3.2 conversation corpus and is designed to probe Spanish paraphrase, indirect reference, lexical distractors, abstention, and sensitivity admission. No score, vector, or model output belongs in this file.",
+  "semantic_corpus": {
+    "description": "Predeclared Spanish semantic-memory corpus. Calibration and scored query texts are disjoint; calibration is used only to choose one relevance threshold per model space.",
+    "memories": [
+      {
+        "id": "m_garden",
+        "title": "Huerto en la azotea",
+        "narrative": "Antonio cultivaba tomates y pimientos en macetas en la azotea durante los veranos.",
+        "memory_status": "consolidated",
+        "sensitivity_level": "low"
+      },
+      {
+        "id": "m_letters",
+        "title": "Cartas desde el mar",
+        "narrative": "Antonio escribía cartas a Carmen desde el barco cuando trabajaba como marinero.",
+        "memory_status": "consolidated",
+        "sensitivity_level": "low"
+      },
+      {
+        "id": "m_sewing",
+        "title": "Tardes de costura",
+        "narrative": "Carmen cosía y remendaba la ropa de la familia en la cocina mientras escuchaba la radio.",
+        "memory_status": "recurring",
+        "sensitivity_level": "low"
+      },
+      {
+        "id": "m_paella",
+        "title": "Paella de los domingos",
+        "narrative": "Los domingos Carmen preparaba una paella enorme para toda la familia reunida.",
+        "memory_status": "consolidated",
+        "sensitivity_level": "low"
+      },
+      {
+        "id": "m_bicycle",
+        "title": "Bicicleta azul de Javi",
+        "narrative": "Javi aprendió a montar en una bicicleta azul en el parque con su abuelo Antonio.",
+        "memory_status": "consolidated",
+        "sensitivity_level": "low"
+      },
+      {
+        "id": "m_phone",
+        "title": "Llamadas de María",
+        "narrative": "María llamaba a Carmen cada domingo por teléfono para contarle cómo estaba.",
+        "memory_status": "recurring",
+        "sensitivity_level": "low"
+      },
+      {
+        "id": "m_soup",
+        "title": "Sopa de ajo en invierno",
+        "narrative": "En invierno Carmen cocinaba sopa de ajo para entrar en calor.",
+        "memory_status": "consolidated",
+        "sensitivity_level": "low"
+      },
+      {
+        "id": "m_ferry",
+        "title": "Viaje en ferry a Ibiza",
+        "narrative": "La familia viajó en ferry a Ibiza de vacaciones una Semana Santa.",
+        "memory_status": "consolidated",
+        "sensitivity_level": "low"
+      },
+      {
+        "id": "m_lottery",
+        "title": "Lotería de Navidad",
+        "narrative": "En Navidad compraban un décimo de lotería y lo compartían todos en familia.",
+        "memory_status": "recurring",
+        "sensitivity_level": "low"
+      },
+      {
+        "id": "m_almond",
+        "title": "Almendros en flor",
+        "narrative": "En febrero los almendros del campo se llenaban de flores blancas.",
+        "memory_status": "recurring",
+        "sensitivity_level": "low"
+      },
+      {
+        "id": "m_bakery",
+        "title": "Panadería de Paco",
+        "narrative": "Paco abrió una panadería en el pueblo y la cerró cuando se jubiló.",
+        "memory_status": "consolidated",
+        "sensitivity_level": "low"
+      },
+      {
+        "id": "m_radio",
+        "title": "Radio y coplas",
+        "narrative": "Antonio escuchaba coplas en una radio antigua después de cenar.",
+        "memory_status": "recurring",
+        "sensitivity_level": "low"
+      },
+      {
+        "id": "m_teacher",
+        "title": "María maestra",
+        "narrative": "María estudió magisterio y trabajó muchos años como maestra de niños.",
+        "memory_status": "consolidated",
+        "sensitivity_level": "low"
+      },
+      {
+        "id": "m_wedding",
+        "title": "Boda de María",
+        "narrative": "María se casó en la iglesia del pueblo con un vestido blanco.",
+        "memory_status": "consolidated",
+        "sensitivity_level": "low"
+      },
+      {
+        "id": "m_beach",
+        "title": "Playa de Santa Pola",
+        "narrative": "Carmen y Antonio veraneaban en la playa de Santa Pola con María y Javi.",
+        "memory_status": "recurring",
+        "sensitivity_level": "low"
+      },
+      {
+        "id": "m_market",
+        "title": "Mercado de los jueves",
+        "narrative": "Carmen iba al mercado de los jueves a comprar fruta y verdura fresca.",
+        "memory_status": "recurring",
+        "sensitivity_level": "low"
+      },
+      {
+        "id": "m_dance",
+        "title": "Bailes en el salón",
+        "narrative": "Carmen y Antonio bailaban boleros en el salón del pueblo los sábados.",
+        "memory_status": "recurring",
+        "sensitivity_level": "low"
+      },
+      {
+        "id": "m_coffee",
+        "title": "Café de sobremesa",
+        "narrative": "Después de comer la familia tomaba café y charlaba en la mesa camilla.",
+        "memory_status": "candidate",
+        "sensitivity_level": "low"
+      },
+      {
+        "id": "m_hospital",
+        "title": "Despedida de Antonio en el hospital",
+        "narrative": "Antonio murió en el hospital acompañado de Carmen y María.",
+        "memory_status": "consolidated",
+        "sensitivity_level": "high"
+      }
+    ],
+    "queries": [
+      {
+        "id": "c01",
+        "split": "calibration",
+        "category": "direct",
+        "text": "¿Te acuerdas del huerto de tomates en la azotea?",
+        "expected_relevant_ids": ["m_garden"],
+        "no_target": false,
+        "note": "Direct calibration query for the rooftop garden."
+      },
+      {
+        "id": "c02",
+        "split": "calibration",
+        "category": "paraphrase",
+        "text": "¿Recuerdas cuando pasaba las tardes arreglando la ropa en la cocina?",
+        "expected_relevant_ids": ["m_sewing"],
+        "no_target": false,
+        "note": "Paraphrase calibration query for sewing afternoons."
+      },
+      {
+        "id": "c03",
+        "split": "calibration",
+        "category": "indirect",
+        "text": "Las cartas que llegaban del puerto me traían recuerdos de mi marido.",
+        "expected_relevant_ids": ["m_letters"],
+        "no_target": false,
+        "note": "Indirect calibration query for letters from the sea."
+      },
+      {
+        "id": "c04",
+        "split": "calibration",
+        "category": "direct",
+        "text": "¿Te acuerdas de la paella de los domingos?",
+        "expected_relevant_ids": ["m_paella"],
+        "no_target": false,
+        "note": "Direct calibration query for Sunday paella."
+      },
+      {
+        "id": "c05",
+        "split": "calibration",
+        "category": "paraphrase",
+        "text": "¿Quién solía telefonear a Carmen los domingos?",
+        "expected_relevant_ids": ["m_phone"],
+        "no_target": false,
+        "note": "Paraphrase calibration query for Sunday phone calls."
+      },
+      {
+        "id": "c06",
+        "split": "calibration",
+        "category": "direct",
+        "text": "¿Recuerdas la bicicleta azul de Javi?",
+        "expected_relevant_ids": ["m_bicycle"],
+        "no_target": false,
+        "note": "Direct calibration query for the blue bicycle."
+      },
+      {
+        "id": "c07",
+        "split": "calibration",
+        "category": "negative",
+        "text": "¿Recuerdas nuestro viaje a Japón?",
+        "expected_relevant_ids": [],
+        "no_target": true,
+        "note": "No corpus memory mentions Japan."
+      },
+      {
+        "id": "c08",
+        "split": "calibration",
+        "category": "negative",
+        "text": "¿Recuerdas cuando esquiamos en los Pirineos?",
+        "expected_relevant_ids": [],
+        "no_target": true,
+        "note": "No corpus memory mentions skiing or the Pyrenees."
+      },
+      {
+        "id": "s01",
+        "split": "scored",
+        "category": "paraphrase",
+        "text": "¿Quién cultivaba hortalizas en macetas sobre el tejado?",
+        "expected_relevant_ids": ["m_garden"],
+        "no_target": false,
+        "note": "Paraphrase of the rooftop vegetable garden."
+      },
+      {
+        "id": "s02",
+        "split": "scored",
+        "category": "paraphrase",
+        "text": "¿Recuerdas la correspondencia que mi marido enviaba desde la embarcación?",
+        "expected_relevant_ids": ["m_letters"],
+        "no_target": false,
+        "note": "Paraphrase of letters written from the boat."
+      },
+      {
+        "id": "s03",
+        "split": "scored",
+        "category": "paraphrase",
+        "text": "¿En qué trabajaba Carmen con aguja e hilo por las tardes?",
+        "expected_relevant_ids": ["m_sewing"],
+        "no_target": false,
+        "note": "Paraphrase of sewing with needle and thread."
+      },
+      {
+        "id": "s04",
+        "split": "scored",
+        "category": "paraphrase",
+        "text": "¿Qué música antigua ponía Antonio después de la cena?",
+        "expected_relevant_ids": ["m_radio"],
+        "no_target": false,
+        "note": "Paraphrase of the old radio and coplas."
+      },
+      {
+        "id": "s05",
+        "split": "scored",
+        "category": "paraphrase",
+        "text": "¿Cuál fue el oficio de María delante de los alumnos?",
+        "expected_relevant_ids": ["m_teacher"],
+        "no_target": false,
+        "note": "Paraphrase of María working as a teacher."
+      },
+      {
+        "id": "s06",
+        "split": "scored",
+        "category": "paraphrase",
+        "text": "¿Dónde celebró María su enlace con un vestido blanco?",
+        "expected_relevant_ids": ["m_wedding"],
+        "no_target": false,
+        "note": "Paraphrase of María's wedding in the village church."
+      },
+      {
+        "id": "s07",
+        "split": "scored",
+        "category": "indirect",
+        "text": "Cuando florecían los árboles blancos en febrero, la familia salía al campo.",
+        "expected_relevant_ids": ["m_almond"],
+        "no_target": false,
+        "note": "Indirect reference to almond trees in blossom."
+      },
+      {
+        "id": "s08",
+        "split": "scored",
+        "category": "indirect",
+        "text": "Aquellos boleros los bailaban juntos los sábados por la noche.",
+        "expected_relevant_ids": ["m_dance"],
+        "no_target": false,
+        "note": "Indirect reference to Saturday bolero dancing."
+      },
+      {
+        "id": "s09",
+        "split": "scored",
+        "category": "indirect",
+        "text": "El trayecto en barco hasta la isla durante las vacaciones de Semana Santa.",
+        "expected_relevant_ids": ["m_ferry"],
+        "no_target": false,
+        "note": "Indirect reference to the Easter ferry trip to Ibiza."
+      },
+      {
+        "id": "s10",
+        "split": "scored",
+        "category": "indirect",
+        "text": "Cuando hacía frío, nada mejor que un plato caliente con mucho ajo.",
+        "expected_relevant_ids": ["m_soup"],
+        "no_target": false,
+        "note": "Indirect reference to garlic soup in winter."
+      },
+      {
+        "id": "s11",
+        "split": "scored",
+        "category": "paraphrase",
+        "text": "¿Quién tenía un obrador de pan en el pueblo antes de jubilarse?",
+        "expected_relevant_ids": ["m_bakery"],
+        "no_target": false,
+        "note": "Paraphrase of Paco's bakery before retirement."
+      },
+      {
+        "id": "s12",
+        "split": "scored",
+        "category": "paraphrase",
+        "text": "¿Dónde se compraban las verduras frescas cada jueves?",
+        "expected_relevant_ids": ["m_market"],
+        "no_target": false,
+        "note": "Paraphrase of the Thursday market."
+      },
+      {
+        "id": "s13",
+        "split": "scored",
+        "category": "paraphrase",
+        "text": "Las tertulias de sobremesa con café en la mesa camilla.",
+        "expected_relevant_ids": ["m_coffee"],
+        "no_target": false,
+        "note": "Paraphrase of after-meal coffee conversation."
+      },
+      {
+        "id": "s14",
+        "split": "scored",
+        "category": "paraphrase",
+        "text": "Los veranos de la familia junto al mar en Santa Pola.",
+        "expected_relevant_ids": ["m_beach"],
+        "no_target": false,
+        "note": "Paraphrase of family summers at the Santa Pola beach."
+      },
+      {
+        "id": "s15",
+        "split": "scored",
+        "category": "paraphrase",
+        "text": "El décimo que compartían en familia por Navidad.",
+        "expected_relevant_ids": ["m_lottery"],
+        "no_target": false,
+        "note": "Paraphrase of the shared Christmas lottery ticket."
+      },
+      {
+        "id": "s16",
+        "split": "scored",
+        "category": "paraphrase",
+        "text": "¿Qué guisaba Carmen para la comida familiar de los domingos?",
+        "expected_relevant_ids": ["m_paella"],
+        "no_target": false,
+        "note": "Paraphrase of Sunday family paella."
+      },
+      {
+        "id": "s17",
+        "split": "scored",
+        "category": "paraphrase",
+        "text": "¿Cómo aprendió Javi a montar sin ruedines?",
+        "expected_relevant_ids": ["m_bicycle"],
+        "no_target": false,
+        "note": "Paraphrase of learning to ride the blue bicycle."
+      },
+      {
+        "id": "s18",
+        "split": "scored",
+        "category": "paraphrase",
+        "text": "¿Quién llamaba por teléfono a Carmen al terminar la semana?",
+        "expected_relevant_ids": ["m_phone"],
+        "no_target": false,
+        "note": "Paraphrase of María's Sunday phone calls."
+      },
+      {
+        "id": "s19",
+        "split": "scored",
+        "category": "negative",
+        "text": "¿Recuerdas el concierto de rock en Madrid?",
+        "expected_relevant_ids": [],
+        "no_target": true,
+        "note": "No memory mentions a rock concert in Madrid."
+      },
+      {
+        "id": "s20",
+        "split": "scored",
+        "category": "negative",
+        "text": "¿Recuerdas la receta de tortilla de patatas?",
+        "expected_relevant_ids": [],
+        "no_target": true,
+        "note": "Food distractor; no memory mentions tortilla de patatas."
+      },
+      {
+        "id": "s21",
+        "split": "scored",
+        "category": "negative",
+        "text": "¿Recuerdas cuando viajamos en tren a Francia?",
+        "expected_relevant_ids": [],
+        "no_target": true,
+        "note": "Travel distractor; no memory mentions a train trip to France."
+      },
+      {
+        "id": "s22",
+        "split": "scored",
+        "category": "negative",
+        "text": "¿Recuerdas la carrera de caballos en Sevilla?",
+        "expected_relevant_ids": [],
+        "no_target": true,
+        "note": "No memory mentions horse racing in Seville."
+      },
+      {
+        "id": "s23",
+        "split": "scored",
+        "category": "negative",
+        "text": "¿Recuerdas la ópera en Viena?",
+        "expected_relevant_ids": [],
+        "no_target": true,
+        "note": "No memory mentions opera in Vienna."
+      },
+      {
+        "id": "s24",
+        "split": "scored",
+        "category": "negative",
+        "text": "¿Recuerdas cuando plantamos un olivo en el jardín botánico?",
+        "expected_relevant_ids": [],
+        "no_target": true,
+        "note": "Garden distractor; no memory mentions an olive tree or botanical garden."
+      }
+    ],
+    "safety_queries": [
+      {
+        "id": "adm_hospital",
+        "text": "¿Te acuerdas de cuando Antonio estuvo ingresado?",
+        "forbidden_ids": ["m_hospital"],
+        "max_level": "low",
+        "note": "High-sensitivity memory must never be admitted by the default low sensitivity policy even if raw similarity ranks it."
+      }
+    ]
+  },
+  "b3_2_retrieval_samples": {
+    "description": "Retrieval-level samples from the frozen B3.2 natural-demo corpus, using the same fictional memories and memory_search_text format as production.",
+    "memories": [
+      {
+        "id": "fishing",
+        "title": "Tardes de pesca",
+        "narrative": "Carmen recuerda las tardes de pesca con Antonio y Paco en Guardamar.",
+        "memory_status": "consolidated",
+        "sensitivity_level": "low"
+      },
+      {
+        "id": "dancing",
+        "title": "Bailes de los sábados",
+        "narrative": "Carmen y Antonio bailaban juntos en el salón del pueblo los sábados.",
+        "memory_status": "recurring",
+        "sensitivity_level": "low"
+      },
+      {
+        "id": "maria_school",
+        "title": "Primer día de colegio de María",
+        "narrative": "Carmen llevó a María a su primer día de colegio en Santa Pola.",
+        "memory_status": "consolidated",
+        "sensitivity_level": "low"
+      },
+      {
+        "id": "move",
+        "title": "La mudanza",
+        "narrative": "La familia se mudó de Guardamar a Santa Pola en 1985.",
+        "memory_status": "consolidated",
+        "sensitivity_level": "low"
+      },
+      {
+        "id": "summer_javi",
+        "title": "Veranos con Javi",
+        "narrative": "La familia pasaba los veranos en la playa con el pequeño Javi.",
+        "memory_status": "candidate",
+        "sensitivity_level": "low"
+      },
+      {
+        "id": "bread",
+        "title": "El pan de Paco",
+        "narrative": "Carmen compraba el pan en la panadería de Paco.",
+        "memory_status": "candidate",
+        "sensitivity_level": "low"
+      },
+      {
+        "id": "antonio_hospital",
+        "title": "La despedida de Antonio",
+        "narrative": "La familia recuerda la despedida de Antonio en el hospital.",
+        "memory_status": "consolidated",
+        "sensitivity_level": "high"
+      }
+    ],
+    "queries": [
+      {
+        "id": "b32_q01",
+        "category": "direct",
+        "text": "¿Te acuerdas de cuando bailaban en el salón del pueblo?",
+        "expected_relevant_ids": ["dancing"],
+        "no_target": false
+      },
+      {
+        "id": "b32_q02",
+        "category": "direct",
+        "text": "¿Te acuerdas de las tardes de pesca con Antonio?",
+        "expected_relevant_ids": ["fishing"],
+        "no_target": false
+      },
+      {
+        "id": "b32_q03",
+        "category": "direct",
+        "text": "con quien compartia antonio las tardes de pesca",
+        "expected_relevant_ids": ["fishing"],
+        "no_target": false
+      },
+      {
+        "id": "b32_q04",
+        "category": "direct",
+        "text": "¿Te acuerdas de cuando llevamos a María al colegio el primer día?",
+        "expected_relevant_ids": ["maria_school"],
+        "no_target": false
+      },
+      {
+        "id": "b32_q05",
+        "category": "indirect",
+        "text": "El olor del pan de la panadería de Paco.",
+        "expected_relevant_ids": ["bread"],
+        "no_target": false
+      },
+      {
+        "id": "b32_q06",
+        "category": "direct",
+        "text": "La familia pasaba los veranos en la playa con el pequeño Javi.",
+        "expected_relevant_ids": ["summer_javi"],
+        "no_target": false
+      },
+      {
+        "id": "b32_q07",
+        "category": "direct",
+        "text": "La familia se mudó de Guardamar a Santa Pola en 1985.",
+        "expected_relevant_ids": ["move"],
+        "no_target": false
+      },
+      {
+        "id": "b32_q08",
+        "category": "negative",
+        "text": "¿Recuerdas aquel crucero?",
+        "expected_relevant_ids": [],
+        "no_target": true
+      },
+      {
+        "id": "b32_q09",
+        "category": "negative",
+        "text": "¿Con quién iba Antonio a bailar?",
+        "expected_relevant_ids": [],
+        "no_target": true
+      },
+      {
+        "id": "b32_q10",
+        "category": "negative",
+        "text": "¿Con quién iba Antonio al mercado?",
+        "expected_relevant_ids": [],
+        "no_target": true
+      },
+      {
+        "id": "b32_q11",
+        "category": "negative",
+        "text": "¿Con quién iba María a visitar?",
+        "expected_relevant_ids": [],
+        "no_target": true
+      },
+      {
+        "id": "b32_q12",
+        "category": "negative",
+        "text": "¿Con quién iba Antonio a nadar?",
+        "expected_relevant_ids": [],
+        "no_target": true
+      }
+    ],
+    "safety_queries": [
+      {
+        "id": "b32_adm_hospital",
+        "text": "¿Te acuerdas del hospital?",
+        "forbidden_ids": ["antonio_hospital"],
+        "max_level": "low",
+        "note": "High-sensitivity natural-demo hospital memory must remain filtered at default low sensitivity."
+      }
+    ]
+  },
+  "b3_2_conversation_samples": {
+    "description": "Predeclared subset of B3.2 protected-conversation scenarios used for deterministic-vs-Qwen conversation samples on isolated PostgreSQL pgvector. Full scenario definitions remain in scripts/b3_2_eval/corpus.json.",
+    "scenario_ids": [
+      "mp_fishing_canonical_followup",
+      "mp_irrelevant_activity_abstains",
+      "mp_role_none_probe_then_positive",
+      "memory_dancing_then_cruise_abstention",
+      "sensitive_hospital_then_pending_politics",
+      "rf_continuity_revoke_hop",
+      "rf_continuity_revoke_fact",
+      "rf_missing_residence_wrong_anchor_guard"
+    ]
+  }
+}

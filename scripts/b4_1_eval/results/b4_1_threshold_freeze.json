@@ -1,0 +1,33 @@
+{
+  "schema": "memo-b4.1-threshold-freeze/1",
+  "frozen_at": "2026-12-16T16:20:29.221992+00:00",
+  "candidate_space": "qwen3_embedding_4b_1536",
+  "candidate_threshold": 0.6492628331135234,
+  "thresholds": {
+    "deterministic_blake2b_1536": 0.22645540682891918,
+    "minilm_multilingual_384": 0.5275724045784387,
+    "qwen3_embedding_4b_1536": 0.6492628331135234
+  },
+  "threshold_method": {
+    "name": "max_pair_f1_higher_threshold_tiebreak",
+    "candidate_space": "qwen3_embedding_4b_1536",
+    "description": "For every calibration query, score it against every low-sensitivity memory in this corpus using cosine similarity in one model space. A pair is positive iff the memory id is in expected_relevant_ids. Choose the candidate threshold that maximizes pair-level F1 over scores >= threshold; on an F1 tie choose the higher threshold. This is the same rule used by the original B4.1 calibration script, predeclared here before scoring.",
+    "pair_scope": "all calibration query x low-sensitivity memory pairs in this file",
+    "memory_text_contract": "production memory_search_text(title, narrative)",
+    "query_text_contract": "query text verbatim, no instruction prefix",
+    "validation_rule": "The candidate threshold is written to a freeze artifact before any validation text is embedded or scored and must not be changed afterward."
+  },
+  "calibration_corpus": {
+    "path": "scripts/b4_1_eval/calibration_corpus.json",
+    "sha256": "a77e7807c2cf8a4be1593a2e0c43dbf99018fcd4bdd8051be4c61a9709cadef4"
+  },
+  "validation_corpus": {
+    "path": "scripts/b4_1_eval/validation_corpus.json",
+    "sha256": "4fe49494e844aa4bf169f03f0ac68ef77a49e04b054766458fded52a7517edb1"
+  },
+  "script": {
+    "path": "scripts/b4_1_eval/relevance_calibration.py",
+    "sha256": "9bbca411b7c99bea388eb730e1755c357f79db9e002542e04d092a6e96be4bf0"
+  },
+  "freeze_policy": "Written before embedding or scoring any validation text; validation uses these thresholds verbatim and never retunes them."
+}
