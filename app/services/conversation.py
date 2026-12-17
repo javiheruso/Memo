@@ -83,7 +83,12 @@ from app.repositories.person import PersonRepository
 from app.repositories.profile import ConversationProfileRepository
 from app.repositories.relationship import RelationshipRepository
 from app.repositories.source import SourceRepository
-from app.retrieval.context_builder import AnswerContext, ContextBuilder, MemoryItem
+from app.retrieval.context_builder import (
+    AnswerContext,
+    ContextBuilder,
+    MemoryItem,
+    RetrievalOrigin,
+)
 from app.retrieval.disambiguation import DisambiguationResolver
 from app.retrieval.entity_resolver import (
     EntityResolver,
@@ -910,7 +915,9 @@ class ConversationService:
                 return _Continuation(
                     route=RouteResult(intent=Intent.memory_query),
                     context=self._context_builder.build_from_memories(
-                        memories, filtered_count=filtered
+                        memories,
+                        filtered_count=filtered,
+                        retrieval_origin=RetrievalOrigin.continuation,
                     ),
                 )
 
@@ -940,6 +947,7 @@ class ConversationService:
                         ),
                         resolution,
                         intent=Intent.fact_query,
+                        retrieval_origin=RetrievalOrigin.continuation,
                     )
                     return _Continuation(
                         route=RouteResult(
@@ -989,7 +997,10 @@ class ConversationService:
                             term=person.display_name,
                         ),
                         context=self._context_builder.build_from_person_data(
-                            data, resolution, intent=Intent.person_query
+                            data,
+                            resolution,
+                            intent=Intent.person_query,
+                            retrieval_origin=RetrievalOrigin.continuation,
                         ),
                         resolution=resolution,
                     )
@@ -1278,8 +1289,10 @@ class ConversationService:
                     target.id,
                 }:
                     continue
-                base_item = self._context_builder._relationship_item(
-                    relationship, target.id
+                base_item = self._context_builder.relationship_item(
+                    relationship,
+                    target.id,
+                    retrieval_origin=RetrievalOrigin.relational,
                 )
                 if (
                     plan.target_relationship_types
@@ -1368,12 +1381,9 @@ class ConversationService:
                     continue
                 seen_memories.add(memory.id)
                 memories.append(
-                    MemoryItem(
-                        entity_id=memory.id,
-                        title=memory.title,
-                        narrative=memory.narrative,
-                        memory_status=memory.memory_status,
-                        epistemic=EpistemicKind.memory,
+                    self._context_builder.memory_item(
+                        memory,
+                        retrieval_origin=RetrievalOrigin.relational,
                     )
                 )
         if not related_people or not memories:
@@ -1435,7 +1445,11 @@ class ConversationService:
                 target.id,
             }:
                 continue
-            item = self._context_builder._relationship_item(relationship, target.id)
+            item = self._context_builder.relationship_item(
+                relationship,
+                target.id,
+                retrieval_origin=RetrievalOrigin.relational,
+            )
             if (
                 plan.target_relationship_types
                 and item.relationship_type.value not in plan.target_relationship_types
@@ -1479,7 +1493,10 @@ class ConversationService:
         path_probable = bool(probable_items)
         fact_items = []
         for fact in facts:
-            fact_item = self._context_builder._fact_item(fact)
+            fact_item = self._context_builder.fact_item(
+                fact,
+                retrieval_origin=RetrievalOrigin.relational,
+            )
             if path_probable and fact_item.epistemic == EpistemicKind.verified_fact:
                 fact_item = replace(fact_item, epistemic=EpistemicKind.probable_fact)
             fact_items.append(fact_item)
@@ -1826,6 +1843,7 @@ class ConversationService:
         resolution: Resolution,
         *,
         intent: Intent,
+        retrieval_origin: RetrievalOrigin = RetrievalOrigin.structured,
     ) -> AnswerContext:
         if self._admission is not None:
             admitted = self._admission.admit_person_data(data)
@@ -1833,7 +1851,10 @@ class ConversationService:
                 return self._safe_unavailable_context(intent, resolution.term)
             data = admitted
         return self._context_builder.build_from_person_data(
-            data, resolution, intent=intent
+            data,
+            resolution,
+            intent=intent,
+            retrieval_origin=retrieval_origin,
         )
 
     async def _search_semantic_memories(self, text: str) -> SemanticSearchResult:

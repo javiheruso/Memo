@@ -1,7 +1,19 @@
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
+from typing import Any
 
+from app.domain.answer_contract import (
+    AnswerContractError,
+    EventOwnership,
+    FactOwnership,
+    MediaOwnership,
+    MediaParticipant,
+    MemoryOwnership,
+    ParticipantRole,
+    Provenance,
+    RelationshipOwnership,
+)
 from app.domain.enums import (
     EpistemicKind,
     EventStatus,
@@ -10,7 +22,10 @@ from app.domain.enums import (
     MemoryStatus,
     RelationshipStatus,
     RelationshipType,
+    SensitivityLevel,
+    invert_relationship_type,
 )
+from app.domain.evidence_metadata import RetrievalOrigin
 from app.domain.provisional_referent import ProvisionalReferent
 from app.models import Event, Fact, Memory, Person, Relationship
 from app.policies.trust import (
@@ -25,6 +40,105 @@ from app.retrieval.semantic_retriever import SemanticSearchResult
 from app.retrieval.structured_retriever import PersonData
 
 
+def _enum_value(value: Any) -> Any:
+    return value.value if hasattr(value, "value") else value
+
+
+def _normalize_source_type(value: Any) -> str | None:
+    if value is None:
+        return None
+    return str(_enum_value(value))
+
+
+def _normalize_label(value: Any) -> str | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    return value
+
+
+def _coerce_optional_uuid(value: Any, field_name: str) -> uuid.UUID | None:
+    if value is None:
+        return None
+    if not isinstance(value, uuid.UUID):
+        raise AnswerContractError(f"{field_name} must be a UUID")
+    return value
+
+
+def _coerce_optional_sensitivity(value: Any) -> SensitivityLevel | None:
+    if value is None:
+        return None
+    if isinstance(value, SensitivityLevel):
+        return value
+    return SensitivityLevel(value)
+
+
+def _coerce_optional_origin(value: Any) -> RetrievalOrigin | None:
+    if value is None:
+        return None
+    if isinstance(value, RetrievalOrigin):
+        return value
+    return RetrievalOrigin(value)
+
+
+def _coerce_optional_relationship_type(
+    value: Any, field_name: str
+) -> RelationshipType | None:
+    if value is None:
+        return None
+    if isinstance(value, RelationshipType):
+        return value
+    try:
+        return RelationshipType(value)
+    except (TypeError, ValueError) as exc:
+        raise AnswerContractError(f"{field_name} must be a relationship type") from exc
+
+
+def _freeze_participant_roles(
+    participants: Any, field_name: str
+) -> tuple[ParticipantRole, ...]:
+    if participants is None:
+        return ()
+    if isinstance(participants, (str, bytes, bytearray)):
+        raise AnswerContractError(f"{field_name} must be a sequence")
+    try:
+        items = tuple(participants)
+    except TypeError as exc:
+        raise AnswerContractError(f"{field_name} must be a sequence") from exc
+    seen: set[uuid.UUID] = set()
+    for participant in items:
+        if not isinstance(participant, ParticipantRole):
+            raise AnswerContractError(
+                f"{field_name} entries must be ParticipantRole values"
+            )
+        if participant.person_id in seen:
+            raise AnswerContractError(f"{field_name} must not repeat a person")
+        seen.add(participant.person_id)
+    return items
+
+
+def _freeze_media_participants(
+    participants: Any, field_name: str
+) -> tuple[MediaParticipant, ...]:
+    if participants is None:
+        return ()
+    if isinstance(participants, (str, bytes, bytearray)):
+        raise AnswerContractError(f"{field_name} must be a sequence")
+    try:
+        items = tuple(participants)
+    except TypeError as exc:
+        raise AnswerContractError(f"{field_name} must be a sequence") from exc
+    seen: set[uuid.UUID] = set()
+    for participant in items:
+        if not isinstance(participant, MediaParticipant):
+            raise AnswerContractError(
+                f"{field_name} entries must be MediaParticipant values"
+            )
+        if participant.person_id in seen:
+            raise AnswerContractError(f"{field_name} must not repeat a person")
+        seen.add(participant.person_id)
+    return items
+
+
 @dataclass(frozen=True)
 class RelationshipItem:
     entity_id: uuid.UUID
@@ -35,6 +149,144 @@ class RelationshipItem:
     related_person_id: uuid.UUID | None = None
     source_id: uuid.UUID | None = None
     source_type: str | None = None
+    source_label: str | None = None
+    person_a_id: uuid.UUID | None = None
+    person_b_id: uuid.UUID | None = None
+    stored_relationship_type: RelationshipType | None = None
+    oriented_relationship_type: RelationshipType | None = None
+    oriented_from_person_id: uuid.UUID | None = None
+    oriented_to_person_id: uuid.UUID | None = None
+    sensitivity_level: SensitivityLevel | None = None
+    retrieval_origin: RetrievalOrigin | None = None
+
+    def __post_init__(self) -> None:
+        relationship_type = _coerce_optional_relationship_type(
+            self.relationship_type, "relationship_type"
+        )
+        if relationship_type is None:
+            raise AnswerContractError("relationship_type must not be None")
+        stored_type = _coerce_optional_relationship_type(
+            self.stored_relationship_type, "stored_relationship_type"
+        )
+        oriented_type = _coerce_optional_relationship_type(
+            self.oriented_relationship_type, "oriented_relationship_type"
+        )
+        if oriented_type is None:
+            oriented_type = relationship_type
+        if oriented_type != relationship_type:
+            raise AnswerContractError(
+                "oriented_relationship_type must match relationship_type"
+            )
+        object.__setattr__(self, "relationship_type", relationship_type)
+        object.__setattr__(self, "stored_relationship_type", stored_type)
+        object.__setattr__(self, "oriented_relationship_type", oriented_type)
+
+        source_id = _coerce_optional_uuid(self.source_id, "source_id")
+        object.__setattr__(self, "source_id", source_id)
+        object.__setattr__(
+            self, "source_type", _normalize_source_type(self.source_type)
+        )
+        object.__setattr__(self, "source_label", _normalize_label(self.source_label))
+
+        person_a_id = _coerce_optional_uuid(self.person_a_id, "person_a_id")
+        person_b_id = _coerce_optional_uuid(self.person_b_id, "person_b_id")
+        related_person_id = _coerce_optional_uuid(
+            self.related_person_id, "related_person_id"
+        )
+        oriented_from = _coerce_optional_uuid(
+            self.oriented_from_person_id, "oriented_from_person_id"
+        )
+        oriented_to = _coerce_optional_uuid(
+            self.oriented_to_person_id, "oriented_to_person_id"
+        )
+        object.__setattr__(self, "person_a_id", person_a_id)
+        object.__setattr__(self, "person_b_id", person_b_id)
+        object.__setattr__(self, "related_person_id", related_person_id)
+        object.__setattr__(self, "oriented_from_person_id", oriented_from)
+        object.__setattr__(self, "oriented_to_person_id", oriented_to)
+
+        if (person_a_id is None) != (person_b_id is None):
+            raise AnswerContractError(
+                "relationship metadata must keep both endpoints or neither"
+            )
+        if person_a_id is not None and person_a_id == person_b_id:
+            raise AnswerContractError(
+                "relationship metadata requires two distinct endpoints"
+            )
+        if (oriented_from is None) != (oriented_to is None):
+            raise AnswerContractError(
+                "relationship orientation must keep both endpoints or neither"
+            )
+        if oriented_from is not None:
+            if person_a_id is None or person_b_id is None:
+                raise AnswerContractError(
+                    "oriented relationship metadata requires stored endpoints"
+                )
+            if oriented_from == oriented_to:
+                raise AnswerContractError(
+                    "relationship orientation requires two distinct endpoints"
+                )
+            if {oriented_from, oriented_to} != {person_a_id, person_b_id}:
+                raise AnswerContractError(
+                    "relationship orientation must preserve the stored endpoints"
+                )
+            if stored_type is not None:
+                expected = (
+                    stored_type
+                    if oriented_from == person_a_id
+                    else invert_relationship_type(stored_type)
+                )
+                if oriented_type != expected:
+                    raise AnswerContractError(
+                        "oriented relationship type must match stored type and "
+                        "direction"
+                    )
+
+        object.__setattr__(
+            self,
+            "sensitivity_level",
+            _coerce_optional_sensitivity(self.sensitivity_level),
+        )
+        object.__setattr__(
+            self, "retrieval_origin", _coerce_optional_origin(self.retrieval_origin)
+        )
+
+    @property
+    def sensitivity(self) -> SensitivityLevel | None:
+        return self.sensitivity_level
+
+    @property
+    def provenance(self) -> Provenance:
+        return Provenance(
+            source_id=self.source_id,
+            source_type=self.source_type,
+            label=self.source_label,
+        )
+
+    @property
+    def contract_ready(self) -> bool:
+        return self.contract_ownership() is not None
+
+    @property
+    def ownership(self) -> RelationshipOwnership | None:
+        return self.contract_ownership()
+
+    def contract_ownership(self) -> RelationshipOwnership | None:
+        if (
+            self.person_a_id is None
+            or self.person_b_id is None
+            or self.stored_relationship_type is None
+            or self.oriented_from_person_id is None
+            or self.oriented_to_person_id is None
+        ):
+            return None
+        return RelationshipOwnership(
+            person_a_id=self.person_a_id,
+            person_b_id=self.person_b_id,
+            relationship_type=self.stored_relationship_type,
+            oriented_from_person_id=self.oriented_from_person_id,
+            oriented_to_person_id=self.oriented_to_person_id,
+        )
 
 
 @dataclass(frozen=True)
@@ -46,6 +298,66 @@ class FactItem:
     fact_type: str | None = None
     source_id: uuid.UUID | None = None
     source_type: str | None = None
+    source_label: str | None = None
+    subject_person_id: uuid.UUID | None = None
+    related_person_id: uuid.UUID | None = None
+    sensitivity_level: SensitivityLevel | None = None
+    retrieval_origin: RetrievalOrigin | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self, "source_id", _coerce_optional_uuid(self.source_id, "source_id")
+        )
+        object.__setattr__(
+            self, "source_type", _normalize_source_type(self.source_type)
+        )
+        object.__setattr__(self, "source_label", _normalize_label(self.source_label))
+        object.__setattr__(
+            self,
+            "subject_person_id",
+            _coerce_optional_uuid(self.subject_person_id, "subject_person_id"),
+        )
+        object.__setattr__(
+            self,
+            "related_person_id",
+            _coerce_optional_uuid(self.related_person_id, "related_person_id"),
+        )
+        object.__setattr__(
+            self,
+            "sensitivity_level",
+            _coerce_optional_sensitivity(self.sensitivity_level),
+        )
+        object.__setattr__(
+            self, "retrieval_origin", _coerce_optional_origin(self.retrieval_origin)
+        )
+
+    @property
+    def sensitivity(self) -> SensitivityLevel | None:
+        return self.sensitivity_level
+
+    @property
+    def provenance(self) -> Provenance:
+        return Provenance(
+            source_id=self.source_id,
+            source_type=self.source_type,
+            label=self.source_label,
+        )
+
+    @property
+    def contract_ready(self) -> bool:
+        return self.contract_ownership() is not None
+
+    @property
+    def ownership(self) -> FactOwnership | None:
+        return self.contract_ownership()
+
+    def contract_ownership(self) -> FactOwnership | None:
+        if self.subject_person_id is None:
+            return None
+        return FactOwnership(
+            subject_person_id=self.subject_person_id,
+            related_person_id=self.related_person_id,
+        )
 
 
 @dataclass(frozen=True)
@@ -55,6 +367,59 @@ class MemoryItem:
     narrative: str
     memory_status: MemoryStatus
     epistemic: EpistemicKind
+    participants: tuple[ParticipantRole, ...] = ()
+    source_id: uuid.UUID | None = None
+    source_type: str | None = None
+    source_label: str | None = None
+    sensitivity_level: SensitivityLevel | None = None
+    retrieval_origin: RetrievalOrigin | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "participants",
+            _freeze_participant_roles(self.participants, "participants"),
+        )
+        object.__setattr__(
+            self, "source_id", _coerce_optional_uuid(self.source_id, "source_id")
+        )
+        object.__setattr__(
+            self, "source_type", _normalize_source_type(self.source_type)
+        )
+        object.__setattr__(self, "source_label", _normalize_label(self.source_label))
+        object.__setattr__(
+            self,
+            "sensitivity_level",
+            _coerce_optional_sensitivity(self.sensitivity_level),
+        )
+        object.__setattr__(
+            self, "retrieval_origin", _coerce_optional_origin(self.retrieval_origin)
+        )
+
+    @property
+    def sensitivity(self) -> SensitivityLevel | None:
+        return self.sensitivity_level
+
+    @property
+    def provenance(self) -> Provenance:
+        return Provenance(
+            source_id=self.source_id,
+            source_type=self.source_type,
+            label=self.source_label,
+        )
+
+    @property
+    def contract_ready(self) -> bool:
+        return bool(self.participants)
+
+    @property
+    def ownership(self) -> MemoryOwnership | None:
+        return self.contract_ownership()
+
+    def contract_ownership(self) -> MemoryOwnership | None:
+        if not self.participants:
+            return None
+        return MemoryOwnership(participants=self.participants)
 
 
 @dataclass(frozen=True)
@@ -63,6 +428,59 @@ class EventItem:
     title: str
     start_at: datetime
     status: EventStatus
+    participants: tuple[ParticipantRole, ...] = ()
+    source_id: uuid.UUID | None = None
+    source_type: str | None = None
+    source_label: str | None = None
+    sensitivity_level: SensitivityLevel | None = None
+    retrieval_origin: RetrievalOrigin | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "participants",
+            _freeze_participant_roles(self.participants, "participants"),
+        )
+        object.__setattr__(
+            self, "source_id", _coerce_optional_uuid(self.source_id, "source_id")
+        )
+        object.__setattr__(
+            self, "source_type", _normalize_source_type(self.source_type)
+        )
+        object.__setattr__(self, "source_label", _normalize_label(self.source_label))
+        object.__setattr__(
+            self,
+            "sensitivity_level",
+            _coerce_optional_sensitivity(self.sensitivity_level),
+        )
+        object.__setattr__(
+            self, "retrieval_origin", _coerce_optional_origin(self.retrieval_origin)
+        )
+
+    @property
+    def sensitivity(self) -> SensitivityLevel | None:
+        return self.sensitivity_level
+
+    @property
+    def provenance(self) -> Provenance:
+        return Provenance(
+            source_id=self.source_id,
+            source_type=self.source_type,
+            label=self.source_label,
+        )
+
+    @property
+    def contract_ready(self) -> bool:
+        return bool(self.participants)
+
+    @property
+    def ownership(self) -> EventOwnership | None:
+        return self.contract_ownership()
+
+    def contract_ownership(self) -> EventOwnership | None:
+        if not self.participants:
+            return None
+        return EventOwnership(participants=self.participants)
 
 
 @dataclass(frozen=True)
@@ -73,6 +491,11 @@ class MediaItem:
     approximate date, place) and nothing else. There is never an interpretation
     of the image content here, so no responder can describe what a photo
     "shows" from this item.
+
+    The additive ownership metadata only comes from original ``MediaPerson``
+    rows. A primary media row only associated through ``Person.primary_media_id``
+    remains available to legacy renderers for compatibility, but has no
+    established participant ownership and is not contract-ready.
     """
 
     entity_id: uuid.UUID
@@ -81,6 +504,65 @@ class MediaItem:
     description: str | None
     approx_date: date | None
     place_text: str | None
+    participants: tuple[MediaParticipant, ...] = ()
+    source_id: uuid.UUID | None = None
+    source_type: str | None = None
+    source_label: str | None = None
+    sensitivity_level: SensitivityLevel | None = None
+    retrieval_origin: RetrievalOrigin | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "participants",
+            _freeze_media_participants(self.participants, "participants"),
+        )
+        object.__setattr__(
+            self, "source_id", _coerce_optional_uuid(self.source_id, "source_id")
+        )
+        object.__setattr__(
+            self, "source_type", _normalize_source_type(self.source_type)
+        )
+        object.__setattr__(self, "source_label", _normalize_label(self.source_label))
+        object.__setattr__(
+            self,
+            "sensitivity_level",
+            _coerce_optional_sensitivity(self.sensitivity_level),
+        )
+        object.__setattr__(
+            self, "retrieval_origin", _coerce_optional_origin(self.retrieval_origin)
+        )
+
+    @property
+    def sensitivity(self) -> SensitivityLevel | None:
+        return self.sensitivity_level
+
+    @property
+    def provenance(self) -> Provenance:
+        return Provenance(
+            source_id=self.source_id,
+            source_type=self.source_type,
+            label=self.source_label,
+        )
+
+    @property
+    def primary_participants(self) -> tuple[MediaParticipant, ...]:
+        return tuple(
+            participant for participant in self.participants if participant.is_primary
+        )
+
+    @property
+    def contract_ready(self) -> bool:
+        return bool(self.participants)
+
+    @property
+    def ownership(self) -> MediaOwnership | None:
+        return self.contract_ownership()
+
+    def contract_ownership(self) -> MediaOwnership | None:
+        if not self.participants:
+            return None
+        return MediaOwnership(participants=self.participants)
 
 
 @dataclass(frozen=True)
@@ -134,6 +616,16 @@ class AnswerContext:
     relation_label: str | None = None
     now: datetime = field(default_factory=lambda: datetime.now(UTC))
 
+    @property
+    def contract_ready_media(self) -> tuple[MediaItem, ...]:
+        """Media items with original participant ownership, ready for a contract."""
+        return tuple(item for item in self.media if item.contract_ready)
+
+
+def contract_ready_media_items(context: AnswerContext) -> tuple[MediaItem, ...]:
+    """Return only media with established original-record participant ownership."""
+    return tuple(item for item in context.media if item.contract_ready)
+
 
 class ContextBuilder:
     """Build an ``AnswerContext`` applying the trust-model policies in code."""
@@ -166,6 +658,8 @@ class ContextBuilder:
         data: PersonData,
         resolution: Resolution,
         intent: Intent = Intent.person_query,
+        *,
+        retrieval_origin: RetrievalOrigin = RetrievalOrigin.structured,
     ) -> AnswerContext:
         answerable_relationships = [
             relationship
@@ -180,7 +674,11 @@ class ContextBuilder:
         verified_relations: list[RelationshipItem] = []
         probable_relations: list[RelationshipItem] = []
         for relationship in answerable_relationships:
-            item = self._relationship_item(relationship, data.person.id)
+            item = self.relationship_item(
+                relationship,
+                data.person.id,
+                retrieval_origin=retrieval_origin,
+            )
             if item.epistemic == EpistemicKind.verified_fact:
                 verified_relations.append(item)
             else:
@@ -192,7 +690,10 @@ class ContextBuilder:
         withheld_facts = [
             fact for fact in data.facts if not is_answerable_fact_status(fact.status)
         ]
-        facts = [self._fact_item(fact) for fact in answerable_facts]
+        facts = [
+            self.fact_item(fact, retrieval_origin=retrieval_origin)
+            for fact in answerable_facts
+        ]
 
         safe_memories, filtered_memories = filter_sensitive_memories(data.memories)
         policies: list[str] = []
@@ -208,27 +709,17 @@ class ContextBuilder:
                 f"{len(filtered_memories)} high-sensitivity memories excluded"
             )
         memories = [
-            MemoryItem(
-                entity_id=memory.id,
-                title=memory.title,
-                narrative=memory.narrative,
-                memory_status=memory.memory_status,
-                epistemic=EpistemicKind.memory,
-            )
+            self.memory_item(memory, retrieval_origin=retrieval_origin)
             for memory in safe_memories
         ]
 
-        events = [self._event_item(event) for event in data.events]
+        events = [
+            self.event_item(event, retrieval_origin=retrieval_origin)
+            for event in data.events
+        ]
 
         media = [
-            MediaItem(
-                entity_id=item.id,
-                media_type=item.media_type,
-                title=item.title,
-                description=item.description,
-                approx_date=item.approx_date,
-                place_text=item.place_text,
-            )
+            self.media_item(item, retrieval_origin=retrieval_origin)
             for item in data.media
         ]
 
@@ -251,6 +742,8 @@ class ContextBuilder:
         person: Person | None,
         role: str,
         relationships: list[Relationship],
+        *,
+        retrieval_origin: RetrievalOrigin = RetrievalOrigin.relational,
     ) -> AnswerContext:
         """Build a context for an explicit role question about an active person.
 
@@ -267,7 +760,11 @@ class ContextBuilder:
                 if not is_answerable_relationship_status(relationship.status):
                     withheld.append(relationship)
                     continue
-                item = self._relationship_item(relationship, person.id)
+                item = self.relationship_item(
+                    relationship,
+                    person.id,
+                    retrieval_origin=retrieval_origin,
+                )
                 if item.epistemic == EpistemicKind.verified_fact:
                     verified_relations.append(item)
                 else:
@@ -303,6 +800,7 @@ class ContextBuilder:
         term: str | None = None,
         intent: Intent = Intent.memory_query,
         filtered_count: int = 0,
+        retrieval_origin: RetrievalOrigin = RetrievalOrigin.structured,
     ) -> AnswerContext:
         """Wrap already-safe memory rows as ``memory`` epistemic items.
 
@@ -311,13 +809,7 @@ class ContextBuilder:
         ``filtered_count`` only records how many rows were withheld.
         """
         items = [
-            MemoryItem(
-                entity_id=memory.id,
-                title=memory.title,
-                narrative=memory.narrative,
-                memory_status=memory.memory_status,
-                epistemic=EpistemicKind.memory,
-            )
+            self.memory_item(memory, retrieval_origin=retrieval_origin)
             for memory in memories
         ]
         policies: list[str] = []
@@ -352,6 +844,7 @@ class ContextBuilder:
             term=term,
             intent=intent,
             filtered_count=result.filtered_count,
+            retrieval_origin=RetrievalOrigin.semantic,
         )
 
     @staticmethod
@@ -395,55 +888,202 @@ class ContextBuilder:
         return policies
 
     @staticmethod
-    def _relationship_item(
-        relationship: Relationship, subject_id: uuid.UUID
-    ) -> RelationshipItem:
-        from app.domain.enums import invert_relationship_type
+    def _source_metadata(record: Any) -> tuple[str | None, str | None]:
+        source = getattr(record, "source", None)
+        if source is None:
+            return None, None
+        return (
+            _normalize_source_type(getattr(source, "source_type", None)),
+            _normalize_label(getattr(source, "description", None)),
+        )
 
-        if relationship.person_a_id == subject_id:
+    def relationship_item(
+        self,
+        relationship: Relationship,
+        subject_id: uuid.UUID,
+        *,
+        retrieval_origin: RetrievalOrigin = RetrievalOrigin.structured,
+    ) -> RelationshipItem:
+        person_a_id = relationship.person_a_id
+        person_b_id = relationship.person_b_id
+        stored_type = _coerce_optional_relationship_type(
+            relationship.relationship_type, "relationship_type"
+        )
+        if stored_type is None:
+            raise AnswerContractError("relationship.relationship_type is required")
+        if person_a_id == subject_id:
             other = relationship.person_b
-            relationship_type = relationship.relationship_type
+            oriented_from, oriented_to = person_a_id, person_b_id
+            oriented_type = stored_type
         else:
             other = relationship.person_a
-            relationship_type = invert_relationship_type(relationship.relationship_type)
+            oriented_from, oriented_to = person_b_id, person_a_id
+            oriented_type = invert_relationship_type(stored_type)
+        source_type, source_label = self._source_metadata(relationship)
+        status = relationship.status
+        if not isinstance(status, RelationshipStatus):
+            status = RelationshipStatus(status)
         return RelationshipItem(
             entity_id=relationship.id,
             other_display_name=other.display_name if other else "?",
-            relationship_type=relationship_type,
-            status=relationship.status,
-            epistemic=epistemic_kind_for_relationship(relationship.status),
+            relationship_type=oriented_type,
+            status=status,
+            epistemic=epistemic_kind_for_relationship(status),
             related_person_id=other.id if other else None,
             source_id=relationship.source_id,
-            source_type=(
-                relationship.source.source_type.value
-                if relationship.source is not None
-                else None
-            ),
+            source_type=source_type,
+            source_label=source_label,
+            person_a_id=person_a_id,
+            person_b_id=person_b_id,
+            stored_relationship_type=stored_type,
+            oriented_relationship_type=oriented_type,
+            oriented_from_person_id=oriented_from,
+            oriented_to_person_id=oriented_to,
+            sensitivity_level=relationship.sensitivity_level,
+            retrieval_origin=retrieval_origin,
         )
 
-    @classmethod
-    def _fact_item(cls, fact: Fact) -> FactItem:
-        source = fact.source
+    def fact_item(
+        self,
+        fact: Fact,
+        *,
+        retrieval_origin: RetrievalOrigin = RetrievalOrigin.structured,
+    ) -> FactItem:
+        source_type, source_label = self._source_metadata(fact)
+        status = fact.status
+        if not isinstance(status, FactStatus):
+            status = FactStatus(status)
         return FactItem(
             entity_id=fact.id,
-            text=cls._fact_text(fact),
-            status=fact.status.value,
-            epistemic=epistemic_kind_for_fact(fact.status),
+            text=self._fact_text(fact),
+            status=status.value,
+            epistemic=epistemic_kind_for_fact(status),
             fact_type=fact.fact_type,
             source_id=fact.source_id,
-            source_type=source.source_type.value if source is not None else None,
+            source_type=source_type,
+            source_label=source_label,
+            subject_person_id=fact.subject_person_id,
+            related_person_id=fact.related_person_id,
+            sensitivity_level=fact.sensitivity_level,
+            retrieval_origin=retrieval_origin,
         )
+
+    def memory_item(
+        self,
+        memory: Memory,
+        *,
+        retrieval_origin: RetrievalOrigin = RetrievalOrigin.structured,
+    ) -> MemoryItem:
+        source_type, source_label = self._source_metadata(memory)
+        participants = tuple(
+            ParticipantRole(
+                person_id=participant.person_id,
+                role=(participant.role if getattr(participant, "role", None) else None),
+            )
+            for participant in (getattr(memory, "people", ()) or ())
+        )
+        status = memory.memory_status
+        if not isinstance(status, MemoryStatus):
+            status = MemoryStatus(status)
+        return MemoryItem(
+            entity_id=memory.id,
+            title=memory.title,
+            narrative=memory.narrative,
+            memory_status=status,
+            epistemic=EpistemicKind.memory,
+            participants=participants,
+            source_id=memory.source_id,
+            source_type=source_type,
+            source_label=source_label,
+            sensitivity_level=memory.sensitivity_level,
+            retrieval_origin=retrieval_origin,
+        )
+
+    def event_item(
+        self,
+        event: Event,
+        *,
+        retrieval_origin: RetrievalOrigin = RetrievalOrigin.structured,
+    ) -> EventItem:
+        source_type, source_label = self._source_metadata(event)
+        participants = tuple(
+            ParticipantRole(
+                person_id=participant.person_id,
+                role=(participant.role if getattr(participant, "role", None) else None),
+            )
+            for participant in (getattr(event, "people", ()) or ())
+        )
+        status = event.status
+        if not isinstance(status, EventStatus):
+            status = EventStatus(status)
+        return EventItem(
+            entity_id=event.id,
+            title=event.title,
+            start_at=event.start_at,
+            status=status,
+            participants=participants,
+            source_id=event.source_id,
+            source_type=source_type,
+            source_label=source_label,
+            sensitivity_level=event.sensitivity_level,
+            retrieval_origin=retrieval_origin,
+        )
+
+    def media_item(
+        self,
+        media: Any,
+        *,
+        retrieval_origin: RetrievalOrigin = RetrievalOrigin.structured,
+    ) -> MediaItem:
+        source_type, source_label = self._source_metadata(media)
+        participants = tuple(
+            MediaParticipant(
+                person_id=participant.person_id,
+                is_primary=bool(getattr(participant, "is_primary", False)),
+            )
+            for participant in (getattr(media, "people", ()) or ())
+        )
+        return MediaItem(
+            entity_id=media.id,
+            media_type=media.media_type,
+            title=media.title,
+            description=media.description,
+            approx_date=media.approx_date,
+            place_text=media.place_text,
+            participants=participants,
+            source_id=media.source_id,
+            source_type=source_type,
+            source_label=source_label,
+            sensitivity_level=media.sensitivity_level,
+            retrieval_origin=retrieval_origin,
+        )
+
+    # Private aliases retained for existing internal callers/tests.
+    def _relationship_item(
+        self, relationship: Relationship, subject_id: uuid.UUID
+    ) -> RelationshipItem:
+        return self.relationship_item(relationship, subject_id)
+
+    def _fact_item(self, fact: Fact) -> FactItem:
+        return self.fact_item(fact)
+
+    def _event_item(self, event: Event) -> EventItem:
+        return self.event_item(event)
 
     @staticmethod
     def _fact_text(fact: Fact) -> str:
         parts = [part for part in (fact.value_text, fact.place_text) if part]
         return "; ".join(parts) if parts else f"({fact.fact_type})"
 
-    @staticmethod
-    def _event_item(event: Event) -> EventItem:
-        return EventItem(
-            entity_id=event.id,
-            title=event.title,
-            start_at=event.start_at,
-            status=event.status,
-        )
+
+__all__ = [
+    "AnswerContext",
+    "ContextBuilder",
+    "EventItem",
+    "FactItem",
+    "MediaItem",
+    "MemoryItem",
+    "RelationshipItem",
+    "RetrievalOrigin",
+    "contract_ready_media_items",
+]
