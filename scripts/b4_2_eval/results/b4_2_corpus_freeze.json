@@ -1,0 +1,26 @@
+{
+  "schema": "memo-b4.2-corpus-freeze/1",
+  "frozen_at": "2026-12-16T19:56:23.605135+00:00",
+  "sha256": {
+    "scripts/b4_2_eval/selection_subset.json": "9642c8932567ef22d142ac85581f02909b92371e7ae14c2d38031ecff6461758",
+    "scripts/b4_2_eval/generative_corpus.json": "f9d4b079289512b32be04547b34f01fb6ec0506cb7e6b4a17a47fe4593d02654",
+    "scripts/b4_2_eval/controlled_contexts.json": "758110e9fbce9919d17c911406bd18e7379fbb54801e537fbc33a6c8270b1809",
+    "scripts/b3_2_eval/corpus.json": "cf394f8e86bc33cbde0d8111fc0ab3c6a20c025bebf196562141607e3e7ff37e"
+  },
+  "selection_counts": {
+    "b3_2_scenarios": 8,
+    "b3_2_turns": 17,
+    "generative_scenarios": 3,
+    "generative_turns": 3
+  },
+  "counts": {
+    "b3_2_all_scenarios": 32,
+    "b3_2_all_turns": 67,
+    "generative_all_scenarios": 13,
+    "generative_all_turns": 15
+  },
+  "selection_subset_file": "scripts/b4_2_eval/selection_subset.json",
+  "generative_corpus_file": "scripts/b4_2_eval/generative_corpus.json",
+  "controlled_contexts_file": "scripts/b4_2_eval/controlled_contexts.json",
+  "frozen_b3_2_corpus_file": "scripts/b3_2_eval/corpus.json"
+}

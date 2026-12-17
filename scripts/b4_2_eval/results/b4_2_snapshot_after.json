@@ -1,0 +1,217 @@
+{
+  "schema": "memo-b4.2-snapshot/1",
+  "created_at": "2026-12-16T21:57:23.650450+00:00",
+  "working_tree": {
+    "branch": "experiment/natural-conversation-demo",
+    "head": "64c5944a8609da018896bbc8edab040aa6c45818",
+    "dirty": true,
+    "status_porcelain": [
+      "M app/llm/deterministic.py",
+      " M app/llm/prompt_builder.py",
+      "?? recursos/",
+      "?? scripts/b4_2_eval/"
+    ],
+    "diff_stat": [
+      "app/llm/deterministic.py  | 49 +++++++++++++++--------------------------------",
+      " app/llm/prompt_builder.py | 24 +++++++++--------------",
+      " 2 files changed, 24 insertions(+), 49 deletions(-)"
+    ],
+    "diff_name_only": [
+      "app/llm/deterministic.py",
+      "app/llm/prompt_builder.py"
+    ],
+    "protected_files": {
+      "app/llm/deterministic.py": {
+        "sha256": "f3984631daaa039a4f2e1d553cab90f43e7a06836392a72665121c2953be6af6",
+        "size": 35396
+      },
+      "app/llm/prompt_builder.py": {
+        "sha256": "827b6b981a2392aa0beb24c0ffbfaf4ae325d550cc03a34e71d11611ba1e87e7",
+        "size": 21576
+      },
+      "scripts/b3_2_eval/corpus.json": {
+        "sha256": "cf394f8e86bc33cbde0d8111fc0ab3c6a20c025bebf196562141607e3e7ff37e",
+        "size": 35361
+      }
+    },
+    "recursos": {
+      "recursos/Memo_Dosier_Auditoria_Tecnica_Nivel_3_2026-11-04.pdf": {
+        "sha256": "66471dd561fbaa31c87054927e591a41f97e8ed17559d7f26fe7f62042b1bbb9",
+        "size": 94085
+      },
+      "recursos/Memo_Dosier_Auditoria_Tecnica_Nivel_3_2026-11-04.pdf:Zone.Identifier": {
+        "sha256": "b952d24cf701bc4e7a7d21e1ae85c611824e80579a89836c0cb49b193446ccfe",
+        "size": 25
+      },
+      "recursos/Memo_onboarding_demo.zip": {
+        "sha256": "0443458ef225daa53c3b9c29755ca09622b38d86904b643db203c870504ee802",
+        "size": 14125
+      },
+      "recursos/Memo_onboarding_demo.zip:Zone.Identifier": {
+        "sha256": "b952d24cf701bc4e7a7d21e1ae85c611824e80579a89836c0cb49b193446ccfe",
+        "size": 25
+      }
+    },
+    "env_file": {
+      "exists": true,
+      "size": 535,
+      "mtime_ns": 1793984104030502027,
+      "sha256": "7d0903fd3873436490651a872fdfd4e444cfd8a5856f6194a59a277b5693daf5"
+    }
+  },
+  "ollama_model_store": {
+    "exists": true,
+    "root": "/home/javiheruso/.ollama/models",
+    "file_count": 18,
+    "total_bytes": 9908490675,
+    "digest": "a6933fbf08884a2eb8ad47be1e5a40e345053a38a91e5ea7b890a2e497cabd83",
+    "files": [
+      {
+        "path": "blobs/sha256-05a61d37b08453e59290add468e3bb2f688e23a01e967fecb0e2fa41218cea76",
+        "size": 487
+      },
+      {
+        "path": "blobs/sha256-2bada8a7450677000f678be90653b85d364de7db25eb5ea54136ada5f3933730",
+        "size": 4683073952
+      },
+      {
+        "path": "blobs/sha256-2f15b3218f0552c60647ce60ada83632d2c09755b16259b13e3e4458e9ae419d",
+        "size": 487
+      },
+      {
+        "path": "blobs/sha256-500a1f067a9f782620b40bee6f7b0c89e17ae61f686b92c24933e4ca4b2b8b41",
+        "size": 859
+      },
+      {
+        "path": "blobs/sha256-66b9ea09bd5b7099cbb4fc820f31b575c0366fa439b08245566692c6784e281e",
+        "size": 68
+      },
+      {
+        "path": "blobs/sha256-832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e",
+        "size": 11343
+      },
+      {
+        "path": "blobs/sha256-845dbda0ea48ed749caafd9e6037047aa19acfcfd82e704d7ca97d631a0b697e",
+        "size": 858
+      },
+      {
+        "path": "blobs/sha256-a3de86cd1c132c822487ededd47a324c50491393e6565cd14bafa40d0b8e686f",
+        "size": 5225374496
+      },
+      {
+        "path": "blobs/sha256-ae370d884f108d16e7cc8fd5259ebc5773a0afa6e078b11f4ed7e39a27e0dfc4",
+        "size": 1723
+      },
+      {
+        "path": "blobs/sha256-cff3f395ef3756ab63e58b0ad1b32bb6f802905cae1472e6a12034e4246fbbdb",
+        "size": 120
+      },
+      {
+        "path": "blobs/sha256-d18a5cc71b84bc4af394a31116bd3932b42241de70c77d2b76d69a314ec8aa12",
+        "size": 11338
+      },
+      {
+        "path": "blobs/sha256-eb4402837c7829a690fa845de4d7f3fd842c2adee476d5341da8a46ea9255175",
+        "size": 1482
+      },
+      {
+        "path": "manifests/registry.ollama.ai/library/qwen2.5/7b-instruct",
+        "size": 1021
+      },
+      {
+        "path": "manifests/registry.ollama.ai/library/qwen3/8b",
+        "size": 1022
+      },
+      {
+        "path": "manifests-v2/ollama.com/library/qwen2.5/7b-instruct",
+        "size": 858
+      },
+      {
+        "path": "manifests-v2/ollama.com/library/qwen3/8b",
+        "size": 859
+      },
+      {
+        "path": "metadata/sha256-2bada8a7450677000f678be90653b85d364de7db25eb5ea54136ada5f3933730.json",
+        "size": 4134
+      },
+      {
+        "path": "metadata/sha256-a3de86cd1c132c822487ededd47a324c50491393e6565cd14bafa40d0b8e686f.json",
+        "size": 5568
+      }
+    ],
+    "manifests": {
+      "manifests/registry.ollama.ai/library/qwen2.5/7b-instruct": {
+        "schemaVersion": 2,
+        "mediaType": "application/vnd.docker.distribution.manifest.v2+json",
+        "config": {
+          "mediaType": "application/vnd.docker.container.image.v1+json",
+          "digest": "sha256:2f15b3218f0552c60647ce60ada83632d2c09755b16259b13e3e4458e9ae419d",
+          "size": 487
+        },
+        "layers": [
+          {
+            "mediaType": "application/vnd.ollama.image.model",
+            "digest": "sha256:2bada8a7450677000f678be90653b85d364de7db25eb5ea54136ada5f3933730",
+            "size": 4683073952
+          },
+          {
+            "mediaType": "application/vnd.ollama.image.system",
+            "digest": "sha256:66b9ea09bd5b7099cbb4fc820f31b575c0366fa439b08245566692c6784e281e",
+            "size": 68
+          },
+          {
+            "mediaType": "application/vnd.ollama.image.template",
+            "digest": "sha256:eb4402837c7829a690fa845de4d7f3fd842c2adee476d5341da8a46ea9255175",
+            "size": 1482
+          },
+          {
+            "mediaType": "application/vnd.ollama.image.license",
+            "digest": "sha256:832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e",
+            "size": 11343
+          },
+          {
+            "mediaType": "application/vnd.docker.distribution.manifest.v2+json",
+            "digest": "sha256:845dbda0ea48ed749caafd9e6037047aa19acfcfd82e704d7ca97d631a0b697e",
+            "size": 858
+          }
+        ]
+      },
+      "manifests/registry.ollama.ai/library/qwen3/8b": {
+        "schemaVersion": 2,
+        "mediaType": "application/vnd.docker.distribution.manifest.v2+json",
+        "config": {
+          "mediaType": "application/vnd.docker.container.image.v1+json",
+          "digest": "sha256:05a61d37b08453e59290add468e3bb2f688e23a01e967fecb0e2fa41218cea76",
+          "size": 487
+        },
+        "layers": [
+          {
+            "mediaType": "application/vnd.ollama.image.model",
+            "digest": "sha256:a3de86cd1c132c822487ededd47a324c50491393e6565cd14bafa40d0b8e686f",
+            "size": 5225374496
+          },
+          {
+            "mediaType": "application/vnd.ollama.image.template",
+            "digest": "sha256:ae370d884f108d16e7cc8fd5259ebc5773a0afa6e078b11f4ed7e39a27e0dfc4",
+            "size": 1723
+          },
+          {
+            "mediaType": "application/vnd.ollama.image.license",
+            "digest": "sha256:d18a5cc71b84bc4af394a31116bd3932b42241de70c77d2b76d69a314ec8aa12",
+            "size": 11338
+          },
+          {
+            "mediaType": "application/vnd.ollama.image.params",
+            "digest": "sha256:cff3f395ef3756ab63e58b0ad1b32bb6f802905cae1472e6a12034e4246fbbdb",
+            "size": 120
+          },
+          {
+            "mediaType": "application/vnd.docker.distribution.manifest.v2+json",
+            "digest": "sha256:500a1f067a9f782620b40bee6f7b0c89e17ae61f686b92c24933e4ca4b2b8b41",
+            "size": 859
+          }
+        ]
+      }
+    }
+  }
+}

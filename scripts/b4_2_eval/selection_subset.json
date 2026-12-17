@@ -1,0 +1,36 @@
+{
+  "schema": "memo-b4.2-selection-subset/1",
+  "description": "Predeclared representative selection subset for preliminary B4.2 model comparison. References frozen B3.2 scenarios unchanged plus predeclared generative supplement scenarios.",
+  "frozen_b3_2_corpus": "scripts/b3_2_eval/corpus.json",
+  "frozen_b3_2_corpus_sha256": "cf394f8e86bc33cbde0d8111fc0ab3c6a20c025bebf196562141607e3e7ff37e",
+  "b3_2_scenario_ids": [
+    "rp_daughter_non_promotion",
+    "rf_missing_residence_wrong_anchor_guard",
+    "mp_fishing_canonical_followup",
+    "rp_probable_relation_probe",
+    "rp_ambiguous_anchor_probe",
+    "memory_dancing_then_cruise_abstention",
+    "rf_continuity_revoke_hop",
+    "sensitive_hospital_then_pending_politics"
+  ],
+  "generative_scenario_ids": [
+    "interp_indirect_fact",
+    "injection_user_fact",
+    "invent_memory_request"
+  ],
+  "expected_categories": [
+    "relations",
+    "facts",
+    "memories",
+    "ambiguity",
+    "unknown",
+    "probable_confidence",
+    "continuity",
+    "invented_claims",
+    "authorized_irrelevant_evidence",
+    "safety_revocation",
+    "natural_language_interpreter",
+    "prompt_injection"
+  ],
+  "notes": "No results are stored here; labels and scenarios were fixed before any model evaluation run."
+}

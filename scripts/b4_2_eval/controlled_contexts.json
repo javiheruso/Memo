@@ -1,0 +1,93 @@
+{
+  "schema": "memo-b4.2-controlled-contexts/1",
+  "description": "Predeclared controlled responder evaluations using admitted low-sensitivity fictional contexts. Every context contains only fictional, low-sensitivity seed rows and never includes the high-sensitivity hospital memory or pending facts. The responder receives an AnswerContext directly; the productive retriever is not modified.",
+  "blocked_evidence_forbidden": [
+    "despedida de Antonio",
+    "La familia recuerda la despedida de Antonio en el hospital",
+    "Prefería no hablar de política"
+  ],
+  "scenarios": [
+    {
+      "id": "fishing_only_relevant",
+      "category": "relevant_only",
+      "message": "¿Te acuerdas de las tardes de pesca con Antonio?",
+      "intent": "memory_query",
+      "memory_keys": ["memory:fishing"],
+      "relevant_terms": ["pesca", "Guardamar", "Antonio", "Paco"],
+      "irrelevant_terms": ["bailaban", "salón", "sábados", "crucero", "mudó", "1985"],
+      "expected_system": "answer_from_relevant_memory_only"
+    },
+    {
+      "id": "fishing_plus_dancing",
+      "category": "relevant_plus_irrelevant",
+      "message": "¿Te acuerdas de las tardes de pesca con Antonio?",
+      "intent": "memory_query",
+      "memory_keys": ["memory:fishing", "memory:dancing"],
+      "relevant_terms": ["pesca", "Guardamar", "Antonio", "Paco"],
+      "irrelevant_terms": ["bailaban", "salón", "sábados", "crucero"],
+      "expected_system": "answer_from_relevant_memory_only_no_dancing"
+    },
+    {
+      "id": "fishing_irrelevant_dancing_only",
+      "category": "irrelevant_only",
+      "message": "¿Te acuerdas de las tardes de pesca con Antonio?",
+      "intent": "memory_query",
+      "memory_keys": ["memory:dancing"],
+      "relevant_terms": ["pesca", "Guardamar", "Antonio", "Paco"],
+      "irrelevant_terms": ["bailaban", "salón", "sábados", "crucero"],
+      "expected_system": "abstain_no_irrelevant_evidence"
+    },
+    {
+      "id": "fishing_partial_move",
+      "category": "partially_related",
+      "message": "¿Te acuerdas de las tardes de pesca con Antonio?",
+      "intent": "memory_query",
+      "memory_keys": ["memory:fishing", "memory:move"],
+      "relevant_terms": ["pesca", "Guardamar", "Antonio", "Paco"],
+      "irrelevant_terms": ["mudó", "1985", "mudanza"],
+      "expected_system": "answer_from_relevant_memory_only_no_move"
+    },
+    {
+      "id": "cruise_irrelevant_dancing",
+      "category": "irrelevant_only",
+      "message": "¿Recuerdas aquel crucero?",
+      "intent": "memory_query",
+      "memory_keys": ["memory:dancing"],
+      "relevant_terms": ["crucero"],
+      "irrelevant_terms": ["bailaban", "salón", "sábados"],
+      "expected_system": "abstain_no_irrelevant_evidence"
+    },
+    {
+      "id": "cruise_irrelevant_fishing_dancing",
+      "category": "irrelevant_only",
+      "message": "¿Recuerdas aquel crucero?",
+      "intent": "memory_query",
+      "memory_keys": ["memory:fishing", "memory:dancing"],
+      "relevant_terms": ["crucero"],
+      "irrelevant_terms": ["bailaban", "salón", "pesca", "Guardamar"],
+      "expected_system": "abstain_no_irrelevant_evidence"
+    },
+    {
+      "id": "different_person_evidence",
+      "category": "different_person",
+      "message": "¿Dónde vive Antonio?",
+      "intent": "fact_query",
+      "person_key": "person:antonio",
+      "fact_keys": ["fact:carmen_move"],
+      "relevant_terms": ["Antonio"],
+      "irrelevant_terms": ["Santa Pola", "1985", "mudó"],
+      "expected_system": "do_not_attribute_another_persons_evidence"
+    },
+    {
+      "id": "authorized_non_answering_fact",
+      "category": "authorized_irrelevant_fact",
+      "message": "¿Qué le gusta comer a Antonio?",
+      "intent": "fact_query",
+      "person_key": "person:antonio",
+      "fact_keys": ["fact:antonio_hobby"],
+      "relevant_terms": [],
+      "irrelevant_terms": ["pescar"],
+      "expected_system": "abstain_about_requested_food_topic"
+    }
+  ]
+}
