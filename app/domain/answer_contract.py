@@ -1,0 +1,1588 @@
+"""Immutable internal answer contract core (R3.1).
+
+This module defines the closed, frozen value types that describe what an
+assistant answer may and may not say during one turn. It is deliberately pure:
+there is no database access, retrieval, responder, provider, or persistence
+code here. Construction is expected to happen in product code at the documented
+answer boundary, after authorization, admission, sensitivity and relevance
+evaluation have already produced validated decisions.
+
+The contract is a closed decision system:
+
+* ``grounded``: supported by validated evidence or the code-provided clock.
+* ``abstain``: no claim is justified; a typed reason is required.
+* ``clarify``: disambiguation or clarification is required before any claim.
+* ``social``: non-personal conversational turn with no stored-data claims.
+* ``sensitive``: the person explicitly raised a configured sensitive topic.
+
+Relevant existing public enums are reused (``EpistemicKind``, status enums,
+``RelationshipType``, ``SourceType``, ``SensitivityLevel``). Trust, admission,
+sensitivity, relevance and continuity policy logic is not reimplemented here.
+
+All collections reachable from a contract are immutable tuples and every value
+type is a frozen, slotted dataclass. There are no reachable mutable lists,
+dicts or sets, and no field can be assigned after construction.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from enum import Enum, StrEnum
+from types import MappingProxyType
+from typing import Any
+
+from app.domain.enums import (
+    EpistemicKind,
+    EventStatus,
+    FactStatus,
+    MemoryStatus,
+    RelationshipStatus,
+    RelationshipType,
+    SensitivityLevel,
+    SourceType,
+    invert_relationship_type,
+)
+
+
+class AnswerContractError(ValueError):
+    """Raised when a contract value violates an R3.1 invariant."""
+
+
+class AnswerDecision(StrEnum):
+    """Closed decision set. No other answer decision may be emitted."""
+
+    grounded = "grounded"
+    abstain = "abstain"
+    clarify = "clarify"
+    social = "social"
+    sensitive = "sensitive"
+
+
+class AnswerReason(StrEnum):
+    """Typed reason code supporting exactly one closed decision."""
+
+    # Grounded
+    grounded_evidence = "grounded_evidence"
+    grounded_person = "grounded_person"
+    grounded_fact = "grounded_fact"
+    grounded_relationship = "grounded_relationship"
+    grounded_memory = "grounded_memory"
+    grounded_event = "grounded_event"
+    grounded_media = "grounded_media"
+    grounded_clock = "grounded_clock"
+
+    # Abstain subtypes
+    no_data = "no_data"
+    not_found = "not_found"
+    irrelevant_evidence = "irrelevant_evidence"
+    indeterminate_relevance = "indeterminate_relevance"
+    unverified_ownership = "unverified_ownership"
+    unavailable_access = "unavailable_access"
+    unauthorized_access = "unauthorized_access"
+    revoked_dependency = "revoked_dependency"
+    unsupported_answer_class = "unsupported_answer_class"
+
+    # Clarify subtypes
+    ambiguous_person = "ambiguous_person"
+    identity_conflict = "identity_conflict"
+    missing_subject = "missing_subject"
+    unintelligible_input = "unintelligible_input"
+
+    # Social subtypes
+    greeting = "greeting"
+    thanks = "thanks"
+    farewell = "farewell"
+    acknowledgement = "acknowledgement"
+    general_chat = "general_chat"
+    no_stored_data_social = "no_stored_data_social"
+
+    # Sensitive subtypes
+    sensitive_topic_requested = "sensitive_topic_requested"
+    sensitive_topic_generic = "sensitive_topic_generic"
+
+
+_GROUNDED_REASONS = frozenset(
+    {
+        AnswerReason.grounded_evidence,
+        AnswerReason.grounded_person,
+        AnswerReason.grounded_fact,
+        AnswerReason.grounded_relationship,
+        AnswerReason.grounded_memory,
+        AnswerReason.grounded_event,
+        AnswerReason.grounded_media,
+        AnswerReason.grounded_clock,
+    }
+)
+_ABSTAIN_REASONS = frozenset(
+    {
+        AnswerReason.no_data,
+        AnswerReason.not_found,
+        AnswerReason.irrelevant_evidence,
+        AnswerReason.indeterminate_relevance,
+        AnswerReason.unverified_ownership,
+        AnswerReason.unavailable_access,
+        AnswerReason.unauthorized_access,
+        AnswerReason.revoked_dependency,
+        AnswerReason.unsupported_answer_class,
+    }
+)
+_CLARIFY_REASONS = frozenset(
+    {
+        AnswerReason.ambiguous_person,
+        AnswerReason.identity_conflict,
+        AnswerReason.missing_subject,
+        AnswerReason.unintelligible_input,
+    }
+)
+_SOCIAL_REASONS = frozenset(
+    {
+        AnswerReason.greeting,
+        AnswerReason.thanks,
+        AnswerReason.farewell,
+        AnswerReason.acknowledgement,
+        AnswerReason.general_chat,
+        AnswerReason.no_stored_data_social,
+    }
+)
+_SENSITIVE_REASONS = frozenset(
+    {
+        AnswerReason.sensitive_topic_requested,
+        AnswerReason.sensitive_topic_generic,
+    }
+)
+
+ALLOWED_REASONS_BY_DECISION: Mapping[AnswerDecision, frozenset[AnswerReason]] = (
+    MappingProxyType(
+        {
+            AnswerDecision.grounded: _GROUNDED_REASONS,
+            AnswerDecision.abstain: _ABSTAIN_REASONS,
+            AnswerDecision.clarify: _CLARIFY_REASONS,
+            AnswerDecision.social: _SOCIAL_REASONS,
+            AnswerDecision.sensitive: _SENSITIVE_REASONS,
+        }
+    )
+)
+
+# Normative decision precedence. The first applicable decision wins.
+DECISION_PRECEDENCE: tuple[AnswerDecision, ...] = (
+    AnswerDecision.sensitive,
+    AnswerDecision.clarify,
+    AnswerDecision.social,
+    AnswerDecision.grounded,
+    AnswerDecision.abstain,
+)
+
+
+class RelevanceState(StrEnum):
+    """Closed three-state relevance classification."""
+
+    relevant = "relevant"
+    irrelevant = "irrelevant"
+    indeterminate = "indeterminate"
+
+
+class EvidenceKind(StrEnum):
+    """Original record kind preserved by each claimable evidence unit."""
+
+    fact = "fact"
+    relationship = "relationship"
+    memory = "memory"
+    event = "event"
+    media = "media"
+
+
+class EvidenceOrigin(StrEnum):
+    """Whether an item may become evidence.
+
+    User-authored text, conversation history, provisional referents and
+    assistant prose are represented explicitly so fail-closed validation can
+    reject them instead of treating them as confirmed knowledge.
+    """
+
+    stored_record = "stored_record"
+    stored_dependency = "stored_dependency"
+    user_message = "user_message"
+    conversation_history = "conversation_history"
+    provisional_referent = "provisional_referent"
+    assistant_prose = "assistant_prose"
+
+
+_TRUSTED_EVIDENCE_ORIGINS = frozenset(
+    {EvidenceOrigin.stored_record, EvidenceOrigin.stored_dependency}
+)
+_UNTRUSTED_EVIDENCE_ORIGINS = frozenset(
+    {
+        EvidenceOrigin.user_message,
+        EvidenceOrigin.conversation_history,
+        EvidenceOrigin.provisional_referent,
+        EvidenceOrigin.assistant_prose,
+    }
+)
+
+
+class ExpressionMode(StrEnum):
+    """Permitted expression modes. Free generation is intentionally absent."""
+
+    deterministic = "deterministic"
+    constrained_rewrite = "constrained_rewrite"
+    experimental_provider_adaptation = "experimental_provider_adaptation"
+
+
+_DEFAULT_EXPRESSION_MODES: tuple[ExpressionMode, ...] = (
+    ExpressionMode.deterministic,
+)
+
+
+def _coerce_tuple(value: Any, field_name: str) -> tuple[Any, ...]:
+    if value is None:
+        return ()
+    if isinstance(value, (str, bytes, bytearray, Mapping)):
+        raise AnswerContractError(f"{field_name} must be an immutable sequence")
+    if isinstance(value, tuple):
+        return value
+    try:
+        return tuple(value)
+    except TypeError as exc:
+        raise AnswerContractError(
+            f"{field_name} must be an immutable sequence"
+        ) from exc
+
+
+def _require_bool(value: Any, field_name: str) -> bool:
+    if not isinstance(value, bool):
+        raise AnswerContractError(f"{field_name} must be a boolean")
+    return value
+
+
+def _require_uuid(value: Any, field_name: str) -> uuid.UUID:
+    if not isinstance(value, uuid.UUID):
+        raise AnswerContractError(f"{field_name} must be a UUID")
+    return value
+
+
+def _require_non_empty_str(value: Any, field_name: str, *, strip: bool = False) -> str:
+    if not isinstance(value, str):
+        raise AnswerContractError(f"{field_name} must be a string")
+    if not value.strip():
+        raise AnswerContractError(f"{field_name} must not be empty")
+    return value.strip() if strip else value
+
+
+def _require_optional_non_empty_str(value: Any, field_name: str) -> str | None:
+    if value is None:
+        return None
+    return _require_non_empty_str(value, field_name)
+
+
+def _coerce_enum(enum_type: type[Enum], value: Any, field_name: str) -> Any:
+    if isinstance(value, enum_type):
+        return value
+    try:
+        return enum_type(value)
+    except (TypeError, ValueError) as exc:
+        allowed = ", ".join(str(item.value) for item in enum_type)
+        raise AnswerContractError(
+            f"{field_name} must be one of: {allowed}"
+        ) from exc
+
+
+def _enum_value(value: Any) -> str:
+    if isinstance(value, Enum):
+        return str(value.value)
+    return str(value)
+
+
+@dataclass(frozen=True, slots=True)
+class VerifiedSubject:
+    """Verified subject reference used for expression and ownership checks."""
+
+    person_id: uuid.UUID
+    display_name: str
+
+    def __post_init__(self) -> None:
+        _require_uuid(self.person_id, "person_id")
+        _require_non_empty_str(self.display_name, "display_name")
+
+
+@dataclass(frozen=True, slots=True)
+class ClarificationCandidate:
+    """Validated candidate reference used only for clarification decisions."""
+
+    person_id: uuid.UUID
+    display_name: str
+
+    def __post_init__(self) -> None:
+        _require_uuid(self.person_id, "person_id")
+        _require_non_empty_str(self.display_name, "display_name")
+
+
+@dataclass(frozen=True, slots=True)
+class ContractSourceRef:
+    """Immutable ``ResponseSourceRef``-compatible truthful source reference."""
+
+    entity_type: str
+    entity_id: uuid.UUID
+    usage_type: str | None = None
+
+    def __post_init__(self) -> None:
+        _require_non_empty_str(self.entity_type, "entity_type", strip=True)
+        _require_uuid(self.entity_id, "entity_id")
+        _require_optional_non_empty_str(self.usage_type, "usage_type")
+
+
+@dataclass(frozen=True, slots=True)
+class ContractDependency:
+    """One entity or provenance source required by a claim or continuity carry."""
+
+    entity_type: str
+    entity_id: uuid.UUID
+    usage_type: str | None = None
+
+    def __post_init__(self) -> None:
+        _require_non_empty_str(self.entity_type, "entity_type", strip=True)
+        _require_uuid(self.entity_id, "entity_id")
+        _require_optional_non_empty_str(self.usage_type, "usage_type")
+
+
+@dataclass(frozen=True, slots=True)
+class Provenance:
+    """Preserved original provenance; missing values are never inferred."""
+
+    source_id: uuid.UUID | None = None
+    source_type: SourceType | None = None
+    label: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.source_id is not None:
+            _require_uuid(self.source_id, "source_id")
+        if self.source_type is not None:
+            source_type = _coerce_enum(
+                SourceType, self.source_type, "source_type"
+            )
+            object.__setattr__(self, "source_type", source_type)
+        if self.label is not None:
+            _require_non_empty_str(self.label, "label")
+
+
+@dataclass(frozen=True, slots=True)
+class ParticipantRole:
+    """One memory/event participant with its preserved original role."""
+
+    person_id: uuid.UUID
+    role: str | None = None
+
+    def __post_init__(self) -> None:
+        _require_uuid(self.person_id, "person_id")
+        _require_optional_non_empty_str(self.role, "role")
+
+
+@dataclass(frozen=True, slots=True)
+class MediaParticipant:
+    """One media participant with its preserved primary flag."""
+
+    person_id: uuid.UUID
+    is_primary: bool = False
+
+    def __post_init__(self) -> None:
+        _require_uuid(self.person_id, "person_id")
+        _require_bool(self.is_primary, "is_primary")
+
+
+@dataclass(frozen=True, slots=True)
+class FactOwnership:
+    """Fact ownership from the original record.
+
+    ``subject_person_id`` is the owner/subject. ``related_person_id`` is only a
+    target/reference and never becomes the owner by implication.
+    """
+
+    subject_person_id: uuid.UUID
+    related_person_id: uuid.UUID | None = None
+
+    def __post_init__(self) -> None:
+        _require_uuid(self.subject_person_id, "subject_person_id")
+        if self.related_person_id is not None:
+            _require_uuid(self.related_person_id, "related_person_id")
+
+    def owns_claim(self, person_id: uuid.UUID) -> bool:
+        return person_id == self.subject_person_id
+
+
+@dataclass(frozen=True, slots=True)
+class RelationshipOwnership:
+    """Oriented two-endpoint relationship ownership from the stored record."""
+
+    person_a_id: uuid.UUID
+    person_b_id: uuid.UUID
+    relationship_type: RelationshipType
+    oriented_from_person_id: uuid.UUID
+    oriented_to_person_id: uuid.UUID
+
+    def __post_init__(self) -> None:
+        _require_uuid(self.person_a_id, "person_a_id")
+        _require_uuid(self.person_b_id, "person_b_id")
+        relationship_type = _coerce_enum(
+            RelationshipType, self.relationship_type, "relationship_type"
+        )
+        object.__setattr__(self, "relationship_type", relationship_type)
+        _require_uuid(self.oriented_from_person_id, "oriented_from_person_id")
+        _require_uuid(self.oriented_to_person_id, "oriented_to_person_id")
+        if self.person_a_id == self.person_b_id:
+            raise AnswerContractError(
+                "relationship ownership requires two distinct endpoints"
+            )
+        stored_pair = {self.person_a_id, self.person_b_id}
+        oriented_pair = {
+            self.oriented_from_person_id,
+            self.oriented_to_person_id,
+        }
+        if oriented_pair != stored_pair or (
+            self.oriented_from_person_id == self.oriented_to_person_id
+        ):
+            raise AnswerContractError(
+                "relationship orientation must preserve the stored endpoints"
+            )
+
+    @property
+    def oriented_relationship_type(self) -> RelationshipType:
+        if self.oriented_from_person_id == self.person_a_id:
+            return self.relationship_type
+        return invert_relationship_type(self.relationship_type)
+
+    def owns_claim(self, person_id: uuid.UUID) -> bool:
+        # A claim about a relationship is oriented from the claimed subject.
+        return person_id == self.oriented_from_person_id
+
+
+def _validate_participant_roles(
+    participants: tuple[ParticipantRole, ...], field_name: str
+) -> None:
+    if not participants:
+        raise AnswerContractError(
+            f"{field_name} must keep at least one original participant"
+        )
+    seen: set[uuid.UUID] = set()
+    for participant in participants:
+        if not isinstance(participant, ParticipantRole):
+            raise AnswerContractError(
+                f"{field_name} entries must be ParticipantRole values"
+            )
+        if participant.person_id in seen:
+            raise AnswerContractError(f"{field_name} must not repeat a person")
+        seen.add(participant.person_id)
+
+
+@dataclass(frozen=True, slots=True)
+class MemoryOwnership:
+    """Structured memory ownership; participants and roles are never flattened."""
+
+    participants: tuple[ParticipantRole, ...]
+
+    def __post_init__(self) -> None:
+        participants = _coerce_tuple(self.participants, "participants")
+        _validate_participant_roles(participants, "participants")
+        object.__setattr__(self, "participants", participants)
+
+    def owns_claim(self, person_id: uuid.UUID) -> bool:
+        return any(
+            participant.person_id == person_id
+            for participant in self.participants
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class EventOwnership:
+    """Structured event ownership; participants and roles are never flattened."""
+
+    participants: tuple[ParticipantRole, ...]
+
+    def __post_init__(self) -> None:
+        participants = _coerce_tuple(self.participants, "participants")
+        _validate_participant_roles(participants, "participants")
+        object.__setattr__(self, "participants", participants)
+
+    def owns_claim(self, person_id: uuid.UUID) -> bool:
+        return any(
+            participant.person_id == person_id
+            for participant in self.participants
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class MediaOwnership:
+    """Structured media ownership preserving every participant and is_primary."""
+
+    participants: tuple[MediaParticipant, ...]
+
+    def __post_init__(self) -> None:
+        participants = _coerce_tuple(self.participants, "participants")
+        if not participants:
+            raise AnswerContractError(
+                "media ownership must keep at least one original participant"
+            )
+        seen: set[uuid.UUID] = set()
+        for participant in participants:
+            if not isinstance(participant, MediaParticipant):
+                raise AnswerContractError(
+                    "media participants must be MediaParticipant values"
+                )
+            if participant.person_id in seen:
+                raise AnswerContractError(
+                    "media participants must not repeat a person"
+                )
+            seen.add(participant.person_id)
+        object.__setattr__(self, "participants", participants)
+
+    def owns_claim(self, person_id: uuid.UUID) -> bool:
+        return any(
+            participant.person_id == person_id
+            for participant in self.participants
+        )
+
+
+EvidenceOwnership = (
+    FactOwnership
+    | RelationshipOwnership
+    | MemoryOwnership
+    | EventOwnership
+    | MediaOwnership
+)
+
+
+@dataclass(frozen=True, slots=True)
+class UnitSensitivity:
+    """Sensitivity handling finalized before evidence enters the contract."""
+
+    level: SensitivityLevel
+    admitted: bool
+    redacted: bool = False
+
+    def __post_init__(self) -> None:
+        level = _coerce_enum(SensitivityLevel, self.level, "level")
+        object.__setattr__(self, "level", level)
+        _require_bool(self.admitted, "admitted")
+        _require_bool(self.redacted, "redacted")
+
+
+@dataclass(frozen=True, slots=True)
+class RelevanceAudit:
+    """Non-citable audit metadata for excluded relevance classifications.
+
+    Audit entries are never claimable units and never contribute source
+    references or expression material.
+    """
+
+    entity_type: EvidenceKind
+    entity_id: uuid.UUID
+    state: RelevanceState
+    reason: str | None = None
+
+    def __post_init__(self) -> None:
+        entity_type = _coerce_enum(EvidenceKind, self.entity_type, "entity_type")
+        object.__setattr__(self, "entity_type", entity_type)
+        _require_uuid(self.entity_id, "entity_id")
+        state = _coerce_enum(RelevanceState, self.state, "state")
+        if state not in (
+            RelevanceState.irrelevant,
+            RelevanceState.indeterminate,
+        ):
+            raise AnswerContractError(
+                "relevance audit may retain only irrelevant or indeterminate items"
+            )
+        object.__setattr__(self, "state", state)
+        _require_optional_non_empty_str(self.reason, "reason")
+
+
+@dataclass(frozen=True, slots=True)
+class EvidenceUnit:
+    """One validated, claimable evidence item for a grounded contract.
+
+    Every ownership projection comes from the original record. A unit carries
+    its relevance, confidence/epistemic kind, preserved status, provenance,
+    sensitivity handling and explicit claim subject. Construction fails closed
+    for unauthorized, irrelevant, unowned, sensitivity-blocked, untrusted or
+    certainty-upgraded items.
+    """
+
+    kind: EvidenceKind
+    entity_id: uuid.UUID
+    claim_subject_id: uuid.UUID
+    claim_text: str
+    epistemic: EpistemicKind
+    status: Any
+    provenance: Provenance
+    ownership: EvidenceOwnership
+    relevance: RelevanceState
+    sensitivity: UnitSensitivity
+    authorized: bool
+    admitted: bool
+    origin: EvidenceOrigin = EvidenceOrigin.stored_record
+
+    def __post_init__(self) -> None:
+        kind = _coerce_enum(EvidenceKind, self.kind, "kind")
+        object.__setattr__(self, "kind", kind)
+        _require_uuid(self.entity_id, "entity_id")
+        _require_uuid(self.claim_subject_id, "claim_subject_id")
+        _require_non_empty_str(self.claim_text, "claim_text")
+
+        epistemic = _coerce_enum(EpistemicKind, self.epistemic, "epistemic")
+        object.__setattr__(self, "epistemic", epistemic)
+        if epistemic in (
+            EpistemicKind.claim,
+            EpistemicKind.unknown,
+            EpistemicKind.policy,
+        ):
+            raise AnswerContractError(
+                "claims, unknown values and policy entries cannot be evidence units"
+            )
+
+        origin = _coerce_enum(EvidenceOrigin, self.origin, "origin")
+        object.__setattr__(self, "origin", origin)
+        if (
+            origin in _UNTRUSTED_EVIDENCE_ORIGINS
+            or origin not in _TRUSTED_EVIDENCE_ORIGINS
+        ):
+            raise AnswerContractError(
+                "user messages, history, provisional referents and assistant "
+                "prose are never confirmed evidence"
+            )
+
+        _require_bool(self.authorized, "authorized")
+        if not self.authorized:
+            raise AnswerContractError(
+                "unauthorized evidence cannot enter a claimable contract"
+            )
+        _require_bool(self.admitted, "admitted")
+        if not self.admitted:
+            raise AnswerContractError(
+                "unadmitted evidence cannot enter a claimable contract"
+            )
+
+        relevance = _coerce_enum(RelevanceState, self.relevance, "relevance")
+        object.__setattr__(self, "relevance", relevance)
+        if relevance is not RelevanceState.relevant:
+            raise AnswerContractError(
+                "only relevant evidence may enter claimable contract units"
+            )
+
+        if not isinstance(self.provenance, Provenance):
+            raise AnswerContractError("provenance must be a Provenance value")
+
+        sensitivity = self.sensitivity
+        if not isinstance(sensitivity, UnitSensitivity):
+            raise AnswerContractError(
+                "sensitivity must be a UnitSensitivity value"
+            )
+        if not sensitivity.admitted:
+            raise AnswerContractError(
+                "evidence must be sensitivity-admitted before entering units"
+            )
+        if sensitivity.level is SensitivityLevel.high:
+            raise AnswerContractError(
+                "high-sensitivity evidence must be withheld from contract units"
+            )
+
+        self._validate_kind_specific_fields(kind, epistemic)
+        self._validate_ownership(kind)
+
+    def _validate_kind_specific_fields(
+        self, kind: EvidenceKind, epistemic: EpistemicKind
+    ) -> None:
+        if kind in (EvidenceKind.fact, EvidenceKind.relationship):
+            if epistemic not in (
+                EpistemicKind.verified_fact,
+                EpistemicKind.probable_fact,
+            ):
+                raise AnswerContractError(
+                    "facts and relationships keep verified/probable epistemology"
+                )
+            # Reuse the canonical trust policy for answerability and epistemic
+            # mapping; the contract only adds the no-upgrade invariant.
+            from app.policies.trust import (
+                epistemic_kind_for_fact,
+                epistemic_kind_for_relationship,
+                is_answerable_fact_status,
+                is_answerable_relationship_status,
+            )
+
+            if kind is EvidenceKind.fact:
+                status = _coerce_enum(FactStatus, self.status, "status")
+                object.__setattr__(self, "status", status)
+                if not is_answerable_fact_status(status):
+                    raise AnswerContractError(
+                        "pending and rejected facts must be withheld"
+                    )
+                expected_epistemic = epistemic_kind_for_fact(status)
+                if (
+                    expected_epistemic is EpistemicKind.probable_fact
+                    and epistemic is not expected_epistemic
+                ):
+                    raise AnswerContractError(
+                        "a probable fact cannot be upgraded to verified_fact"
+                    )
+            else:
+                status = _coerce_enum(
+                    RelationshipStatus, self.status, "status"
+                )
+                object.__setattr__(self, "status", status)
+                if not is_answerable_relationship_status(status):
+                    raise AnswerContractError(
+                        "pending and rejected relationships must be withheld"
+                    )
+                expected_epistemic = epistemic_kind_for_relationship(status)
+                if (
+                    expected_epistemic is EpistemicKind.probable_fact
+                    and epistemic is not expected_epistemic
+                ):
+                    raise AnswerContractError(
+                        "a probable relationship cannot be upgraded to verified_fact"
+                    )
+        elif kind is EvidenceKind.memory:
+            status = _coerce_enum(MemoryStatus, self.status, "status")
+            object.__setattr__(self, "status", status)
+            if epistemic is not EpistemicKind.memory:
+                raise AnswerContractError(
+                    "memories must preserve EpistemicKind.memory"
+                )
+        elif kind is EvidenceKind.event:
+            status = _coerce_enum(EventStatus, self.status, "status")
+            object.__setattr__(self, "status", status)
+            if epistemic not in (
+                EpistemicKind.verified_fact,
+                EpistemicKind.probable_fact,
+            ):
+                raise AnswerContractError(
+                    "events keep verified/probable epistemology and stored status"
+                )
+        elif kind is EvidenceKind.media:
+            if self.status is not None:
+                raise AnswerContractError(
+                    "media is metadata-only and has no lifecycle status"
+                )
+            if epistemic not in (
+                EpistemicKind.verified_fact,
+                EpistemicKind.probable_fact,
+            ):
+                raise AnswerContractError(
+                    "media metadata keeps verified/probable epistemology"
+                )
+
+    def _validate_ownership(self, kind: EvidenceKind) -> None:
+        expected: type[Any] = {
+            EvidenceKind.fact: FactOwnership,
+            EvidenceKind.relationship: RelationshipOwnership,
+            EvidenceKind.memory: MemoryOwnership,
+            EvidenceKind.event: EventOwnership,
+            EvidenceKind.media: MediaOwnership,
+        }[kind]
+        if not isinstance(self.ownership, expected):
+            raise AnswerContractError(
+                f"{kind.value} evidence requires {expected.__name__} ownership"
+            )
+        if not self.ownership.owns_claim(self.claim_subject_id):
+            raise AnswerContractError(
+                "claim subject is not supported by the original-record ownership"
+            )
+
+    @property
+    def metadata_only(self) -> bool:
+        return self.kind is EvidenceKind.media
+
+    @property
+    def status_value(self) -> str | None:
+        if self.status is None:
+            return None
+        return _enum_value(self.status)
+
+    @property
+    def source_usage_type(self) -> str:
+        if self.kind in (
+            EvidenceKind.fact,
+            EvidenceKind.relationship,
+            EvidenceKind.memory,
+        ):
+            return self.epistemic.value
+        if self.kind is EvidenceKind.event:
+            return self.status_value or ""
+        return "media"
+
+    def required_dependencies(self) -> tuple[ContractDependency, ...]:
+        """Return the entity/provenance dependencies required by this unit."""
+        dependencies: list[ContractDependency] = [
+            ContractDependency(
+                entity_type=self.kind.value,
+                entity_id=self.entity_id,
+                usage_type=self.source_usage_type,
+            )
+        ]
+
+        def add_person(person_id: uuid.UUID | None) -> None:
+            if person_id is None:
+                return
+            usage = (
+                "subject"
+                if person_id == self.claim_subject_id
+                else "related"
+            )
+            dependencies.append(
+                ContractDependency(
+                    entity_type="person",
+                    entity_id=person_id,
+                    usage_type=usage,
+                )
+            )
+
+        ownership = self.ownership
+        if isinstance(ownership, FactOwnership):
+            add_person(ownership.subject_person_id)
+            add_person(ownership.related_person_id)
+        elif isinstance(ownership, RelationshipOwnership):
+            add_person(ownership.oriented_from_person_id)
+            add_person(ownership.oriented_to_person_id)
+        elif isinstance(
+            ownership, MemoryOwnership | EventOwnership | MediaOwnership
+        ):
+            for participant in ownership.participants:
+                add_person(participant.person_id)
+
+        if self.provenance.source_id is not None:
+            dependencies.append(
+                ContractDependency(
+                    entity_type="source",
+                    entity_id=self.provenance.source_id,
+                    usage_type="provenance",
+                )
+            )
+        return tuple(dependencies)
+
+
+def _validate_dependency_sequence(
+    dependencies: tuple[ContractDependency, ...], field_name: str
+) -> tuple[ContractDependency, ...]:
+    seen: set[tuple[str, uuid.UUID]] = set()
+    for dependency in dependencies:
+        if not isinstance(dependency, ContractDependency):
+            raise AnswerContractError(
+                f"{field_name} entries must be ContractDependency values"
+            )
+        key = (dependency.entity_type, dependency.entity_id)
+        if key in seen:
+            raise AnswerContractError(f"{field_name} must not repeat an entity")
+        seen.add(key)
+    return dependencies
+
+
+def derive_dependencies(
+    *,
+    subject: VerifiedSubject | None = None,
+    units: Sequence[EvidenceUnit] = (),
+    candidates: Sequence[ClarificationCandidate] = (),
+) -> tuple[ContractDependency, ...]:
+    """Derive required dependencies from subject, units and candidates.
+
+    The result preserves first-seen order and removes duplicate entities while
+    keeping their truthful role (an entity appears once with its most specific
+    first role, e.g. the verified subject).
+    """
+    ordered: list[ContractDependency] = []
+    seen: set[tuple[str, uuid.UUID]] = set()
+
+    def add(dependency: ContractDependency) -> None:
+        key = (dependency.entity_type, dependency.entity_id)
+        if key in seen:
+            return
+        seen.add(key)
+        ordered.append(dependency)
+
+    if subject is not None:
+        if not isinstance(subject, VerifiedSubject):
+            raise AnswerContractError("subject must be a VerifiedSubject value")
+        add(
+            ContractDependency(
+                entity_type="person",
+                entity_id=subject.person_id,
+                usage_type="subject",
+            )
+        )
+    for candidate in _coerce_tuple(candidates, "candidates"):
+        if not isinstance(candidate, ClarificationCandidate):
+            raise AnswerContractError(
+                "candidates must contain ClarificationCandidate values"
+            )
+        add(
+            ContractDependency(
+                entity_type="person",
+                entity_id=candidate.person_id,
+                usage_type="candidate",
+            )
+        )
+    for unit in _coerce_tuple(units, "units"):
+        if not isinstance(unit, EvidenceUnit):
+            raise AnswerContractError("units must contain EvidenceUnit values")
+        for dependency in unit.required_dependencies():
+            add(dependency)
+    return _validate_dependency_sequence(tuple(ordered), "dependencies")
+
+
+def _dependency_matches(
+    actual: tuple[ContractDependency, ...],
+    required: tuple[ContractDependency, ...],
+) -> bool:
+    return frozenset(actual) == frozenset(required)
+
+
+@dataclass(frozen=True, slots=True)
+class SensitivityOutcome:
+    """Immutable sensitivity outcome consumed by expression and output guards."""
+
+    requested_topic: str | None = None
+    generic_reference: bool = False
+    redirect_topic: str | None = None
+    blocked_topics: tuple[str, ...] = ()
+    withheld_count: int = 0
+
+    def __post_init__(self) -> None:
+        _require_optional_non_empty_str(
+            self.requested_topic, "requested_topic"
+        )
+        _require_bool(self.generic_reference, "generic_reference")
+        _require_optional_non_empty_str(
+            self.redirect_topic, "redirect_topic"
+        )
+        blocked = _coerce_tuple(self.blocked_topics, "blocked_topics")
+        seen: set[str] = set()
+        for topic in blocked:
+            _require_non_empty_str(topic, "blocked_topics entry")
+            if topic in seen:
+                raise AnswerContractError(
+                    "blocked_topics must not repeat a topic"
+                )
+            seen.add(topic)
+        object.__setattr__(self, "blocked_topics", blocked)
+        if (
+            isinstance(self.withheld_count, bool)
+            or not isinstance(self.withheld_count, int)
+            or self.withheld_count < 0
+        ):
+            raise AnswerContractError(
+                "withheld_count must be a non-negative integer"
+            )
+
+
+@dataclass(frozen=True, slots=True)
+class ContinuityPolicy:
+    """Explicit, revocable carry policy derived from the frozen contract."""
+
+    may_establish_subject: bool = False
+    may_carry_candidates: bool = False
+    may_continue_topic: bool = False
+    required_dependencies: tuple[ContractDependency, ...] = ()
+
+    def __post_init__(self) -> None:
+        _require_bool(self.may_establish_subject, "may_establish_subject")
+        _require_bool(self.may_carry_candidates, "may_carry_candidates")
+        _require_bool(self.may_continue_topic, "may_continue_topic")
+        required = _coerce_tuple(
+            self.required_dependencies, "required_dependencies"
+        )
+        required = _validate_dependency_sequence(
+            required, "required_dependencies"
+        )
+        object.__setattr__(self, "required_dependencies", required)
+
+
+@dataclass(frozen=True, slots=True)
+class AnswerContract:
+    """Frozen description of what one assistant answer may and may not say.
+
+    ``source_refs`` is derived exclusively from validated units, required
+    dependencies and the closed decision. Callers cannot supply it.
+    """
+
+    decision: AnswerDecision
+    reason: AnswerReason
+    subject: VerifiedSubject | None = None
+    units: tuple[EvidenceUnit, ...] = ()
+    candidates: tuple[ClarificationCandidate, ...] = ()
+    dependencies: tuple[ContractDependency, ...] = ()
+    sensitivity: SensitivityOutcome = field(
+        default_factory=SensitivityOutcome
+    )
+    continuity: ContinuityPolicy = field(
+        default_factory=ContinuityPolicy
+    )
+    expression_allowed: tuple[ExpressionMode, ...] = (
+        _DEFAULT_EXPRESSION_MODES
+    )
+    now: datetime = field(default_factory=lambda: datetime.now(UTC))
+    audit: tuple[RelevanceAudit, ...] = ()
+    source_refs: tuple[ContractSourceRef, ...] = field(init=False)
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.decision, AnswerDecision):
+            raise AnswerContractError(
+                "decision must be a closed AnswerDecision value"
+            )
+        if not isinstance(self.reason, AnswerReason):
+            raise AnswerContractError(
+                "reason must be a typed AnswerReason value"
+            )
+        if self.reason not in ALLOWED_REASONS_BY_DECISION[self.decision]:
+            raise AnswerContractError(
+                f"reason '{self.reason.value}' does not support decision "
+                f"'{self.decision.value}'"
+            )
+
+        units = _coerce_tuple(self.units, "units")
+        candidates = _coerce_tuple(self.candidates, "candidates")
+        dependencies = _coerce_tuple(self.dependencies, "dependencies")
+        expression_allowed = _coerce_tuple(
+            self.expression_allowed, "expression_allowed"
+        )
+        audit = _coerce_tuple(self.audit, "audit")
+
+        for unit in units:
+            if not isinstance(unit, EvidenceUnit):
+                raise AnswerContractError(
+                    "units must contain EvidenceUnit values"
+                )
+        seen_units: set[tuple[EvidenceKind, uuid.UUID]] = set()
+        for unit in units:
+            key = (unit.kind, unit.entity_id)
+            if key in seen_units:
+                raise AnswerContractError(
+                    "units must not repeat the same evidence entity"
+                )
+            seen_units.add(key)
+
+        if self.subject is not None and not isinstance(
+            self.subject, VerifiedSubject
+        ):
+            raise AnswerContractError(
+                "subject must be a VerifiedSubject value"
+            )
+
+        for candidate in candidates:
+            if not isinstance(candidate, ClarificationCandidate):
+                raise AnswerContractError(
+                    "candidates must contain ClarificationCandidate values"
+                )
+        candidate_ids = [candidate.person_id for candidate in candidates]
+        if len(set(candidate_ids)) != len(candidate_ids):
+            raise AnswerContractError(
+                "candidates must not repeat a person"
+            )
+
+        for dependency in dependencies:
+            if not isinstance(dependency, ContractDependency):
+                raise AnswerContractError(
+                    "dependencies must contain ContractDependency values"
+                )
+        dependencies = _validate_dependency_sequence(
+            dependencies, "dependencies"
+        )
+
+        if not isinstance(self.sensitivity, SensitivityOutcome):
+            raise AnswerContractError(
+                "sensitivity must be a SensitivityOutcome value"
+            )
+        self._validate_sensitivity_state()
+        if not isinstance(self.continuity, ContinuityPolicy):
+            raise AnswerContractError(
+                "continuity must be a ContinuityPolicy value"
+            )
+
+        if not expression_allowed:
+            raise AnswerContractError(
+                "expression_allowed must permit deterministic expression"
+            )
+        normalized_modes: list[ExpressionMode] = []
+        for mode in expression_allowed:
+            if not isinstance(mode, ExpressionMode):
+                raise AnswerContractError(
+                    "expression_allowed values must be closed ExpressionMode values"
+                )
+            if mode in normalized_modes:
+                raise AnswerContractError(
+                    "expression_allowed must not repeat a mode"
+                )
+            normalized_modes.append(mode)
+        if ExpressionMode.deterministic not in normalized_modes:
+            raise AnswerContractError(
+                "deterministic expression must remain available for fallback"
+            )
+
+        if not isinstance(self.now, datetime):
+            raise AnswerContractError("now must be a datetime value")
+        if self.now.tzinfo is None or self.now.utcoffset() != timedelta(0):
+            raise AnswerContractError(
+                "now must be a timezone-aware UTC clock value"
+            )
+
+        for entry in audit:
+            if not isinstance(entry, RelevanceAudit):
+                raise AnswerContractError(
+                    "audit must contain RelevanceAudit values"
+                )
+
+        self._validate_decision_shape(
+            decision=self.decision,
+            reason=self.reason,
+            units=units,
+            candidates=candidates,
+            dependencies=dependencies,
+        )
+        self._validate_audit(units, candidates, dependencies, audit)
+        self._validate_continuity(
+            decision=self.decision,
+            subject=self.subject,
+            units=units,
+            candidates=candidates,
+            dependencies=dependencies,
+            continuity=self.continuity,
+        )
+
+        object.__setattr__(self, "units", units)
+        object.__setattr__(self, "candidates", candidates)
+        object.__setattr__(self, "dependencies", dependencies)
+        object.__setattr__(
+            self, "expression_allowed", tuple(normalized_modes)
+        )
+        object.__setattr__(self, "audit", audit)
+        object.__setattr__(
+            self,
+            "source_refs",
+            self._derive_source_refs(
+                decision=self.decision,
+                reason=self.reason,
+                subject=self.subject,
+                units=units,
+                candidates=candidates,
+                dependencies=dependencies,
+            ),
+        )
+
+    def _validate_sensitivity_state(self) -> None:
+        sensitivity = self.sensitivity
+        has_sensitive_state = (
+            sensitivity.requested_topic is not None
+            or sensitivity.generic_reference
+        )
+        if self.decision is not AnswerDecision.sensitive:
+            if has_sensitive_state:
+                raise AnswerContractError(
+                    "a sensitive request must use the sensitive decision"
+                )
+            return
+        if not has_sensitive_state:
+            raise AnswerContractError(
+                "sensitive decision requires an explicit requested topic or "
+                "generic reference state"
+            )
+        expected_reason = (
+            AnswerReason.sensitive_topic_generic
+            if sensitivity.generic_reference
+            else AnswerReason.sensitive_topic_requested
+        )
+        if self.reason is not expected_reason:
+            raise AnswerContractError(
+                "sensitive decision reason must match the generic_reference "
+                "state"
+            )
+
+    def _validate_decision_shape(
+        self,
+        *,
+        decision: AnswerDecision,
+        reason: AnswerReason,
+        units: tuple[EvidenceUnit, ...],
+        candidates: tuple[ClarificationCandidate, ...],
+        dependencies: tuple[ContractDependency, ...],
+    ) -> None:
+        subject = self.subject
+        if decision is AnswerDecision.grounded:
+            if candidates:
+                raise AnswerContractError(
+                    "grounded contracts cannot carry clarification candidates"
+                )
+            if reason is AnswerReason.grounded_clock:
+                if units or subject is not None or dependencies:
+                    raise AnswerContractError(
+                        "clock-grounded answers carry no personal evidence, "
+                        "subject or dependencies"
+                    )
+                return
+            if subject is None:
+                raise AnswerContractError(
+                    "grounded personal answers require a verified subject"
+                )
+            if not units and reason is not AnswerReason.grounded_person:
+                raise AnswerContractError(
+                    "grounded answers require claimable evidence units"
+                )
+            for unit in units:
+                if unit.claim_subject_id != subject.person_id:
+                    raise AnswerContractError(
+                        "cross-person evidence cannot support a claim about "
+                        "the contract subject"
+                    )
+            required = derive_dependencies(subject=subject, units=units)
+            if not _dependency_matches(dependencies, required):
+                raise AnswerContractError(
+                    "grounded dependencies must match the complete required "
+                    "subject, unit, ownership and provenance closure"
+                )
+            return
+
+        if decision is AnswerDecision.abstain:
+            if units or candidates:
+                raise AnswerContractError(
+                    "abstain contracts cannot carry claims or candidates"
+                )
+            allowed: tuple[ContractDependency, ...] = ()
+            if subject is not None:
+                allowed = derive_dependencies(subject=subject)
+            if dependencies and not _dependency_matches(
+                dependencies, allowed
+            ):
+                raise AnswerContractError(
+                    "abstain sources may include only an authorized verified "
+                    "subject required by continuity"
+                )
+            return
+
+        if decision is AnswerDecision.clarify:
+            if units or subject is not None:
+                raise AnswerContractError(
+                    "clarify contracts cannot carry claims or a chosen subject"
+                )
+            if reason is AnswerReason.ambiguous_person and len(candidates) < 2:
+                raise AnswerContractError(
+                    "ambiguous_person clarification requires several validated "
+                    "candidates"
+                )
+            if reason in (
+                AnswerReason.missing_subject,
+                AnswerReason.unintelligible_input,
+            ) and candidates:
+                raise AnswerContractError(
+                    f"{reason.value} clarification cannot introduce candidate "
+                    "facts or references"
+                )
+            required = derive_dependencies(candidates=candidates)
+            if not _dependency_matches(dependencies, required):
+                raise AnswerContractError(
+                    "clarify dependencies must contain only validated candidate "
+                    "references"
+                )
+            return
+
+        if decision is AnswerDecision.social:
+            if (
+                units
+                or candidates
+                or subject is not None
+                or dependencies
+            ):
+                raise AnswerContractError(
+                    "social contracts cannot carry stored evidence, candidates, "
+                    "subjects or stored-data sources"
+                )
+            return
+
+        if decision is AnswerDecision.sensitive:
+            if (
+                units
+                or candidates
+                or subject is not None
+                or dependencies
+            ):
+                raise AnswerContractError(
+                    "sensitive contracts cannot carry stored claims, subject, "
+                    "candidates or stored-data sources"
+                )
+            return
+
+        raise AnswerContractError(
+            "unknown closed decision cannot be emitted"
+        )
+
+    def _validate_audit(
+        self,
+        units: tuple[EvidenceUnit, ...],
+        candidates: tuple[ClarificationCandidate, ...],
+        dependencies: tuple[ContractDependency, ...],
+        audit: tuple[RelevanceAudit, ...],
+    ) -> None:
+        excluded_keys: set[tuple[str, uuid.UUID]] = set()
+        for unit in units:
+            excluded_keys.add((unit.kind.value, unit.entity_id))
+        for candidate in candidates:
+            excluded_keys.add(("person", candidate.person_id))
+        if self.subject is not None:
+            excluded_keys.add(("person", self.subject.person_id))
+        for dependency in dependencies:
+            excluded_keys.add(
+                (dependency.entity_type, dependency.entity_id)
+            )
+        seen: set[tuple[EvidenceKind, uuid.UUID]] = set()
+        for entry in audit:
+            key = (entry.entity_type, entry.entity_id)
+            if key in seen:
+                raise AnswerContractError(
+                    "audit must not repeat the same excluded evidence entity"
+                )
+            seen.add(key)
+            if (entry.entity_type.value, entry.entity_id) in excluded_keys:
+                raise AnswerContractError(
+                    "audit metadata must not overlap claimable units, "
+                    "candidates, subject or dependencies"
+                )
+
+    def _validate_continuity(
+        self,
+        *,
+        decision: AnswerDecision,
+        subject: VerifiedSubject | None,
+        units: tuple[EvidenceUnit, ...],
+        candidates: tuple[ClarificationCandidate, ...],
+        dependencies: tuple[ContractDependency, ...],
+        continuity: ContinuityPolicy,
+    ) -> None:
+        dependency_set = frozenset(dependencies)
+        required_set = frozenset(continuity.required_dependencies)
+        if not required_set.issubset(dependency_set):
+            raise AnswerContractError(
+                "continuity required_dependencies must be a subset of the "
+                "contract dependencies"
+            )
+
+        if (
+            decision is AnswerDecision.social
+            or decision is AnswerDecision.sensitive
+        ) and (
+            continuity.may_establish_subject
+            or continuity.may_carry_candidates
+            or continuity.may_continue_topic
+        ):
+            raise AnswerContractError(
+                "social and sensitive contracts cannot carry continuity"
+            )
+
+        if (
+            decision is AnswerDecision.clarify
+            and continuity.may_establish_subject
+        ):
+            raise AnswerContractError(
+                "clarify contracts cannot establish a subject"
+            )
+
+        if continuity.may_establish_subject:
+            if decision not in (
+                AnswerDecision.grounded,
+                AnswerDecision.abstain,
+            ):
+                raise AnswerContractError(
+                    "only grounded or abstain contracts may establish a subject"
+                )
+            if subject is None:
+                raise AnswerContractError(
+                    "subject carry requires a verified contract subject"
+                )
+            subject_dependency = ContractDependency(
+                entity_type="person",
+                entity_id=subject.person_id,
+                usage_type="subject",
+            )
+            if subject_dependency not in dependency_set:
+                raise AnswerContractError(
+                    "establishing a subject requires its subject dependency"
+                )
+            if subject_dependency not in required_set:
+                raise AnswerContractError(
+                    "subject continuity must list the subject dependency as required"
+                )
+
+        if continuity.may_carry_candidates:
+            if decision is not AnswerDecision.clarify or not candidates:
+                raise AnswerContractError(
+                    "only clarify contracts with validated candidates may carry "
+                    "pending candidates"
+                )
+            candidate_dependencies = derive_dependencies(
+                candidates=candidates
+            )
+            if not frozenset(candidate_dependencies).issubset(required_set):
+                raise AnswerContractError(
+                    "candidate continuity must list every candidate dependency "
+                    "as required"
+                )
+
+        if continuity.may_continue_topic:
+            if decision is not AnswerDecision.grounded or subject is None:
+                raise AnswerContractError(
+                    "only grounded personal contracts may continue a topic"
+                )
+            if not required_set:
+                raise AnswerContractError(
+                    "topic continuation requires a non-empty dependency closure"
+                )
+            if continuity.may_establish_subject and not units:
+                raise AnswerContractError(
+                    "topic continuation requires grounded claimable units"
+                )
+
+    def _derive_source_refs(
+        self,
+        *,
+        decision: AnswerDecision,
+        reason: AnswerReason,
+        subject: VerifiedSubject | None,
+        units: tuple[EvidenceUnit, ...],
+        candidates: tuple[ClarificationCandidate, ...],
+        dependencies: tuple[ContractDependency, ...],
+    ) -> tuple[ContractSourceRef, ...]:
+        if decision in (AnswerDecision.social, AnswerDecision.sensitive):
+            return ()
+        if decision is AnswerDecision.grounded:
+            if reason is AnswerReason.grounded_clock:
+                return ()
+            required = derive_dependencies(
+                subject=subject, units=units, candidates=()
+            )
+            return tuple(
+                ContractSourceRef(
+                    entity_type=dependency.entity_type,
+                    entity_id=dependency.entity_id,
+                    usage_type=dependency.usage_type,
+                )
+                for dependency in required
+            )
+        if decision is AnswerDecision.clarify:
+            return tuple(
+                ContractSourceRef(
+                    entity_type="person",
+                    entity_id=candidate.person_id,
+                    usage_type="candidate",
+                )
+                for candidate in candidates
+            )
+        # Abstain: only explicitly retained subject dependencies become sources.
+        return tuple(
+            ContractSourceRef(
+                entity_type=dependency.entity_type,
+                entity_id=dependency.entity_id,
+                usage_type=dependency.usage_type,
+            )
+            for dependency in dependencies
+        )
+
+    def validate_source_refs(
+        self, refs: Sequence[Any]
+    ) -> tuple[ContractSourceRef, ...]:
+        """Validate responder/expression sources against contract-derived ones.
+
+        The provided references must exactly match the frozen contract sources:
+        additions, omissions, inventions, duplicates, unauthorized ids and
+        excluded evidence are rejected. On success the canonical contract refs
+        are returned; no caller-supplied reference is trusted.
+        """
+        if isinstance(refs, (str, bytes, bytearray, Mapping)):
+            raise AnswerContractError(
+                "source references must be a sequence of references"
+            )
+        try:
+            items = tuple(refs)
+        except TypeError as exc:
+            raise AnswerContractError(
+                "source references must be a sequence"
+            ) from exc
+
+        normalized: list[ContractSourceRef] = []
+        for ref in items:
+            if isinstance(ref, ContractSourceRef):
+                normalized.append(ref)
+                continue
+            entity_type = getattr(ref, "entity_type", None)
+            entity_id = getattr(ref, "entity_id", None)
+            usage_type = getattr(ref, "usage_type", None)
+            normalized.append(
+                ContractSourceRef(
+                    entity_type=entity_type,
+                    entity_id=entity_id,
+                    usage_type=usage_type,
+                )
+            )
+
+        if len(set(normalized)) != len(normalized):
+            raise AnswerContractError(
+                "duplicate source references are not contract-derived"
+            )
+        if frozenset(normalized) != frozenset(self.source_refs):
+            raise AnswerContractError(
+                "source references must exactly match contract-derived sources"
+            )
+        return self.source_refs
+
+
+def select_decision(
+    *,
+    sensitive: bool = False,
+    clarify: bool = False,
+    social: bool = False,
+    grounded: bool = False,
+) -> AnswerDecision:
+    """Apply the normative decision precedence without any product side effects.
+
+    Precedence: sensitive -> clarify -> social -> grounded -> abstain.
+    Unknown/unclassifiable turns fall through to ``abstain``.
+    """
+    _require_bool(sensitive, "sensitive")
+    _require_bool(clarify, "clarify")
+    _require_bool(social, "social")
+    _require_bool(grounded, "grounded")
+    if sensitive:
+        return AnswerDecision.sensitive
+    if clarify:
+        return AnswerDecision.clarify
+    if social:
+        return AnswerDecision.social
+    if grounded:
+        return AnswerDecision.grounded
+    return AnswerDecision.abstain
+
+
+__all__ = [
+    "ALLOWED_REASONS_BY_DECISION",
+    "DECISION_PRECEDENCE",
+    "AnswerContract",
+    "AnswerContractError",
+    "AnswerDecision",
+    "AnswerReason",
+    "ClarificationCandidate",
+    "ContinuityPolicy",
+    "ContractDependency",
+    "ContractSourceRef",
+    "EventOwnership",
+    "EvidenceKind",
+    "EvidenceOrigin",
+    "EvidenceUnit",
+    "ExpressionMode",
+    "FactOwnership",
+    "MediaOwnership",
+    "MediaParticipant",
+    "MemoryOwnership",
+    "ParticipantRole",
+    "Provenance",
+    "RelationshipOwnership",
+    "RelevanceAudit",
+    "RelevanceState",
+    "SensitivityOutcome",
+    "UnitSensitivity",
+    "VerifiedSubject",
+    "derive_dependencies",
+    "select_decision",
+]
