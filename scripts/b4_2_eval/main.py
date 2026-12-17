@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import json
 import shutil
 import sys
 import tempfile
-import time
 from pathlib import Path
 from typing import Any
 
@@ -16,10 +16,10 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-import common as C  # noqa: E402
-import controlled as controlled_mod  # noqa: E402
-import db_env as D  # noqa: E402
-import reporting as R  # noqa: E402
+import common as C
+import controlled as controlled_mod
+import db_env as D
+import reporting as R
 
 
 def build_mode_objects(
@@ -33,7 +33,7 @@ def build_mode_objects(
     import httpx
 
     from app.llm.deterministic import DeterministicResponder
-    from app.llm.factual_rewrite import FactualRewriteResponder, FactualRewriter
+    from app.llm.factual_rewrite import FactualRewriter, FactualRewriteResponder
     from app.llm.interpreter import OpenAICompatibleInterpreter
     from app.llm.openai_compatible import OpenAICompatibleResponder
 
@@ -83,9 +83,7 @@ def build_mode_objects(
     )
     interpreter = None
     if mode == "D":
-        interp_http = httpx.AsyncClient(
-            timeout=interpreter_timeout, trust_env=False
-        )
+        interp_http = httpx.AsyncClient(timeout=interpreter_timeout, trust_env=False)
         clients.append(interp_http)
         interpreter = C.RecordingInterpreter(
             OpenAICompatibleInterpreter(
@@ -192,8 +190,6 @@ async def run_phase_for_model(
     interpreter_timeout: float,
     only_scenarios: set[str] | None,
 ) -> None:
-    from app.main import app
-
     selected = [
         s for s in scenarios if only_scenarios is None or s["id"] in only_scenarios
     ]
@@ -225,14 +221,10 @@ async def run_phase_for_model(
             )
             scenario_results.append(result)
         if runtime is not None:
-            runtime.record_network(
-                f"post_{phase}_{model}_{mode}".replace(":", "_")
-            )
+            runtime.record_network(f"post_{phase}_{model}_{mode}".replace(":", "_"))
         merge_mode_result(results, phase, model, mode, scenario_results)
         write_results(results_path, results)
     finally:
-        import contextlib
-
         for client in objects["clients"]:
             with contextlib.suppress(Exception):
                 await client.aclose()
@@ -294,8 +286,6 @@ async def run_controlled_for_model(
         )
         write_results(results_path, results)
     finally:
-        import contextlib
-
         for client in objects["clients"]:
             with contextlib.suppress(Exception):
                 await client.aclose()
@@ -311,7 +301,9 @@ def model_inventory(runtime: C.OllamaRuntime, model: str) -> dict[str, Any]:
     show_body = show.json() if show.status_code == 200 else {}
     return {
         "model": model,
-        "server_version": version_body.get("version") if isinstance(version_body, dict) else version_body,
+        "server_version": version_body.get("version")
+        if isinstance(version_body, dict)
+        else version_body,
         "show_status_code": show.status_code,
         "metadata": C.parse_ollama_show(show_body) if show_body else {},
         "store_manifest": C.model_store_manifest_info(model),
@@ -324,50 +316,41 @@ def model_inventory(runtime: C.OllamaRuntime, model: str) -> dict[str, Any]:
     }
 
 
-async def amain() -> int:
+async def _run_isolated_evaluation(
+    args: argparse.Namespace,
+    target: D.DisposableTarget,
+    state: dict[str, Any],
+) -> int:
     from sqlalchemy import event, text
     from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-    parser = argparse.ArgumentParser(description="B4.2 experimental evaluation")
-    parser.add_argument("--models", default=",".join(C.DEFAULT_MODELS))
-    parser.add_argument(
-        "--phases", default="selection,supplement,controlled,full_b3_2"
-    )
-    parser.add_argument("--modes", default="A,B,C,D")
-    parser.add_argument("--results", type=Path, default=C.DEFAULT_RESULTS)
-    parser.add_argument("--skip-baseline", action="store_true")
-    parser.add_argument("--only-scenarios", default=None)
-    parser.add_argument("--database-url", default=None)
-    parser.add_argument("--responder-timeout", type=float, default=120.0)
-    parser.add_argument("--interpreter-timeout", type=float, default=60.0)
-    parser.add_argument("--baseline-only", action="store_true")
-    args = parser.parse_args()
-    args.results = args.results.expanduser().resolve()
-
-    database_url = args.database_url
-    pg_name = None
-    if database_url is None:
-        pg_name, database_url = D.start_disposable_postgres()
-    else:
-        D.validate_loopback_database_url(database_url)
-
-    cwd_temp = D.configure_app_process(database_url)
+    D.assert_memo_settings_configured(target)
+    engine = create_async_engine(target.url)
+    state["engine"] = engine
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    preflight_before = await D.preflight_effective_target(engine, target=target)
     from app.db.migrate import run_migrations
     from app.embeddings.deterministic import DeterministicEmbedder
     from app.main import app
+
     results = load_results(args.results)
+    state["results"] = results
     results.setdefault("environment", {})
     results["environment"].update(
         {
             "host": C.host_info(),
             "gpu_memory_used_before_mib": C.gpu_memory_used_mib(),
-            "database_mode": "disposable_container" if pg_name else "external_loopback",
-            "postgres_image": C.PG_IMAGE,
+            "database_mode": "disposable_container",
+            "postgres_image": target.image,
             "model_store_quick_digest_before": C.store_quick_digest(),
             "evaluator_started_at": C.now_iso(),
             "responder_timeout_seconds": args.responder_timeout,
             "interpreter_timeout_seconds": args.interpreter_timeout,
             "models_authorized": C.DEFAULT_MODELS,
+            "r1_isolation": {
+                "target": target.evidence(),
+                "preflight_before_migrations": preflight_before,
+            },
         }
     )
     results["schema"] = "memo-b4.2-results/1"
@@ -387,8 +370,10 @@ async def amain() -> int:
     b32_module = D.load_b32_module()
 
     run_migrations()
-    engine = create_async_engine(database_url)
-    factory = async_sessionmaker(engine, expire_on_commit=False)
+    preflight_after = await D.preflight_effective_target(engine, target=target)
+    results["environment"].setdefault("r1_isolation", {})[
+        "preflight_after_migrations"
+    ] = preflight_after
     sql_state: dict[str, Any] = {"active": False, "total": 0, "select": 0}
 
     def before_cursor_execute(
@@ -614,30 +599,76 @@ async def amain() -> int:
                 write_results(args.results, results)
     finally:
         results["environment"]["gpu_memory_used_after_mib"] = C.gpu_memory_used_mib()
-        results["environment"]["model_store_quick_digest_after"] = C.store_quick_digest()
+        results["environment"]["model_store_quick_digest_after"] = (
+            C.store_quick_digest()
+        )
         results["environment"]["finished_at"] = C.now_iso()
         write_results(args.results, results)
         event.remove(engine.sync_engine, "before_cursor_execute", before_cursor_execute)
         app.dependency_overrides.clear()
         await engine.dispose()
+        state["engine"] = None
         for logger in attached:
             logger.removeHandler(handler)
-        try:
+        with contextlib.suppress(Exception):
             from app.retrieval.interpreter_verifier import InterpreterVerifier
 
             InterpreterVerifier.verify = original_verify
-        except Exception:
-            pass
         for module, attr, original in fallback_originals:
             setattr(module, attr, original)
-        if pg_name is not None:
-            results.setdefault("environment", {})["postgres_teardown"] = (
-                D.stop_disposable_postgres(pg_name)
-            )
-            write_results(args.results, results)
-        if cwd_temp.exists():
-            shutil.rmtree(cwd_temp, ignore_errors=True)
     return 0
+
+
+async def amain() -> int:
+    parser = argparse.ArgumentParser(description="B4.2 experimental evaluation")
+    parser.add_argument("--models", default=",".join(C.DEFAULT_MODELS))
+    parser.add_argument("--phases", default="selection,supplement,controlled,full_b3_2")
+    parser.add_argument("--modes", default="A,B,C,D")
+    parser.add_argument("--results", type=Path, default=C.DEFAULT_RESULTS)
+    parser.add_argument("--skip-baseline", action="store_true")
+    parser.add_argument("--only-scenarios", default=None)
+    parser.add_argument("--database-url", default=None)
+    parser.add_argument("--responder-timeout", type=float, default=120.0)
+    parser.add_argument("--interpreter-timeout", type=float, default=60.0)
+    parser.add_argument("--baseline-only", action="store_true")
+    args = parser.parse_args()
+    args.results = args.results.expanduser().resolve()
+    if args.database_url is not None:
+        raise C.EvaluationBlocker(
+            "--database-url is disabled: R1 requires a harness-managed "
+            "disposable container target with per-run marker"
+        )
+    D.assert_no_premature_state()
+    state: dict[str, Any] = {"target": None, "engine": None, "results": None}
+    cwd_temp: Path | None = None
+    try:
+        target = D.start_disposable_target()
+        state["target"] = target
+        cwd_temp = D.configure_app_process(target.url, target=target)
+        return await _run_isolated_evaluation(args, target, state)
+    finally:
+        engine = state.get("engine")
+        if engine is not None:
+            with contextlib.suppress(Exception):
+                await engine.dispose()
+        cancelled = state.get("target")
+        if cancelled is not None:
+            try:
+                teardown = D.stop_disposable_postgres(cancelled.container_name)
+            except Exception as exc:  # noqa: BLE001
+                teardown = {
+                    "name": cancelled.container_name,
+                    "removed": False,
+                    "error": f"{type(exc).__name__}: {exc}",
+                }
+            results = state.get("results")
+            if isinstance(results, dict):
+                results.setdefault("environment", {})["postgres_teardown"] = teardown
+                with contextlib.suppress(Exception):
+                    write_results(args.results, results)
+            D.clear_active_target()
+        if cwd_temp is not None and cwd_temp.exists():
+            shutil.rmtree(cwd_temp, ignore_errors=True)
 
 
 def main() -> int:
