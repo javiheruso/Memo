@@ -35,6 +35,13 @@ from app.retrieval.context_builder import (
     RelationshipItem,
 )
 from app.retrieval.fact_topics import FactTopic, fact_matches_topic
+from app.retrieval.query_descriptor import (
+    FactContinuationCheck,
+    FactContinuationStatus,
+    MediaScope,
+    RequestClass,
+    SubjectOrigin,
+)
 from app.retrieval.relational_plan import (
     RelationalPattern,
     RelationalPlan,
@@ -576,6 +583,82 @@ def test_b4_2_controlled_relevance_defects() -> None:
     assert classify_fact_relevance(hobby_fact, food_request) is (
         RelevanceState.irrelevant
     )
+
+
+def test_r3_2a_fact_continuation_check_controls_relevance() -> None:
+    fact_a = _fact(subject_person_id=SUBJECT, fact_type="hobby")
+    fact_b = _fact(subject_person_id=TARGET, fact_type="hobby")
+    valid = FactContinuationCheck(
+        status=FactContinuationStatus.valid,
+        subject_person_id=SUBJECT,
+        cited_fact_ids=(fact_a.entity_id, fact_b.entity_id),
+        revalidated_fact_ids=(fact_a.entity_id, fact_b.entity_id),
+    )
+    request = RelevanceRequest(
+        intent=Intent.fact_query,
+        fact_topic=FactTopic.general,
+        request_class=RequestClass.accepted_offer_fact,
+        claim_subject_id=SUBJECT,
+        cited_source_ids=(fact_a.entity_id, fact_b.entity_id),
+        revalidated_source_ids=(fact_a.entity_id, fact_b.entity_id),
+        fact_continuation_check=valid,
+    )
+    assert classify_fact_relevance(fact_a, request) is RelevanceState.relevant
+    # Valid check subject still rejects a fact owned by another person.
+    assert classify_fact_relevance(fact_b, request) is RelevanceState.irrelevant
+
+    for status in (
+        FactContinuationStatus.mixed_subjects,
+        FactContinuationStatus.missing_ownership,
+        FactContinuationStatus.revoked_or_unauthorized,
+        FactContinuationStatus.incomplete_sources,
+        FactContinuationStatus.no_evidence,
+    ):
+        invalid = FactContinuationCheck(status=status)
+        invalid_request = RelevanceRequest(
+            intent=Intent.fact_query,
+            fact_topic=FactTopic.general,
+            request_class=RequestClass.accepted_offer_fact,
+            claim_subject_id=SUBJECT,
+            fact_continuation_check=invalid,
+        )
+        assert classify_fact_relevance(fact_a, invalid_request) is (
+            RelevanceState.indeterminate
+        )
+
+
+def test_r3_2a_generic_semantic_memory_remains_indeterminate() -> None:
+    semantic_memory = _memory(origin=RetrievalOrigin.semantic)
+    request = RelevanceRequest(
+        intent=Intent.memory_query,
+        request_class=RequestClass.memory_recall,
+        semantic_only=True,
+        subject_origin=SubjectOrigin.inherited,
+        cited_source_ids=(semantic_memory.entity_id,),
+        revalidated_source_ids=(semantic_memory.entity_id,),
+        media_scope=MediaScope.overview_primary_photo(),
+    )
+    assert classify_memory_relevance(semantic_memory, request) is (
+        RelevanceState.indeterminate
+    )
+    # Without an approved deterministic activity/continuation signal, even an
+    # ordinary memory item stays indeterminate.
+    assert classify_memory_relevance(_memory(), request) is (
+        RelevanceState.indeterminate
+    )
+
+
+def test_r3_2a_relevance_request_descriptor_defaults_and_validation() -> None:
+    legacy = RelevanceRequest()
+    assert legacy.request_class is None
+    assert legacy.dialogue_subject_id is None
+    assert legacy.cited_source_ids == ()
+    assert legacy.temporal_scope is None
+    assert legacy.media_scope is None
+    with pytest.raises(ValueError):
+        RelevanceRequest(request_class="not-a-class")
+    with pytest.raises(TypeError):
+        RelevanceRequest(dialogue_subject_id="not-a-uuid")  # type: ignore[arg-type]
 
 
 def test_classifier_dispatch_is_deterministic_and_closed() -> None:

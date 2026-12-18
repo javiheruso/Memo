@@ -1,9 +1,25 @@
 import re
 import unicodedata
-from dataclasses import dataclass
+import uuid
+from dataclasses import dataclass, replace
 
-from app.domain.enums import Intent
+from app.domain.enums import Intent, MediaType
 from app.retrieval.fact_topics import FactTopic, classify_fact_question
+from app.retrieval.query_descriptor import (
+    APPROVED_EVENT_TEMPORAL_SCOPE,
+    APPROVED_OVERVIEW_MEDIA_SCOPE,
+    FactContinuationCheck,
+    MediaRequestParseResult,
+    MediaRequestStatus,
+    MediaScope,
+    PersonQueryMode,
+    RequestClass,
+    SubjectOrigin,
+    TemporalScope,
+    _coerce_enum,
+    _freeze_unique_strings,
+    _freeze_unique_uuids,
+)
 from app.retrieval.relationship_roles import (
     RelationshipRoleQuery,
     parse_relationship_role_query,
@@ -18,29 +34,166 @@ _NAME_TOKEN = r"[^\W\d_]+(?:[-'][^\W\d_]+)*"
 _NON_NAME_TOKENS = frozenset(
     {
         # Spanish function words and generic request vocabulary.
-        "la", "el", "los", "las", "lo", "un", "una", "unos", "unas",
-        "de", "del", "al", "a", "en", "con", "por", "para", "sobre",
-        "mi", "mis", "tu", "tus", "su", "sus", "él", "ella", "ellos",
-        "ellas", "ese", "esa", "eso", "esos", "esas", "este", "esta",
-        "ti", "mí", "me", "nos", "os", "vos", "yo", "tú", "usted",
-        "ustedes", "nosotros", "nosotras", "vosotros", "vosotras",
-        "estos", "estas", "aquel", "aquella", "que", "qué", "quien",
-        "quién", "cual", "cuál", "cuando", "cuándo", "donde", "dónde",
-        "como", "cómo", "cuanto", "cuánto", "y", "o", "u", "pero", "si",
-        "sí", "no", "muy", "más", "mas", "menos", "todo", "toda", "todos",
-        "todas", "algo", "nada", "ayer", "hoy", "mañana", "tarde",
-        "noche", "semana", "mes", "año", "vida", "casa", "playa",
-        "viaje", "historia", "tema", "cosa", "cosas", "familia",
-        "trabajo", "música", "musica", "comida", "salud", "tiempo",
-        "día", "dia", "pueblo", "ciudad", "mundo", "país", "pais",
-        "recuerdo", "recuerdos", "proyecto", "proyectos", "foto",
-        "fotos", "documento", "documentos", "dato", "datos", "asunto",
-        "parte", "lugar", "momento", "vez", "veces", "era", "eran", "es",
-        "fue", "son",
+        "la",
+        "el",
+        "los",
+        "las",
+        "lo",
+        "un",
+        "una",
+        "unos",
+        "unas",
+        "de",
+        "del",
+        "al",
+        "a",
+        "en",
+        "con",
+        "por",
+        "para",
+        "sobre",
+        "mi",
+        "mis",
+        "tu",
+        "tus",
+        "su",
+        "sus",
+        "él",
+        "ella",
+        "ellos",
+        "ellas",
+        "ese",
+        "esa",
+        "eso",
+        "esos",
+        "esas",
+        "este",
+        "esta",
+        "ti",
+        "mí",
+        "me",
+        "nos",
+        "os",
+        "vos",
+        "yo",
+        "tú",
+        "usted",
+        "ustedes",
+        "nosotros",
+        "nosotras",
+        "vosotros",
+        "vosotras",
+        "estos",
+        "estas",
+        "aquel",
+        "aquella",
+        "que",
+        "qué",
+        "quien",
+        "quién",
+        "cual",
+        "cuál",
+        "cuando",
+        "cuándo",
+        "donde",
+        "dónde",
+        "como",
+        "cómo",
+        "cuanto",
+        "cuánto",
+        "y",
+        "o",
+        "u",
+        "pero",
+        "si",
+        "sí",
+        "no",
+        "muy",
+        "más",
+        "mas",
+        "menos",
+        "todo",
+        "toda",
+        "todos",
+        "todas",
+        "algo",
+        "nada",
+        "ayer",
+        "hoy",
+        "mañana",
+        "tarde",
+        "noche",
+        "semana",
+        "mes",
+        "año",
+        "vida",
+        "casa",
+        "playa",
+        "viaje",
+        "historia",
+        "tema",
+        "cosa",
+        "cosas",
+        "familia",
+        "trabajo",
+        "música",
+        "musica",
+        "comida",
+        "salud",
+        "tiempo",
+        "día",
+        "dia",
+        "pueblo",
+        "ciudad",
+        "mundo",
+        "país",
+        "pais",
+        "recuerdo",
+        "recuerdos",
+        "proyecto",
+        "proyectos",
+        "foto",
+        "fotos",
+        "documento",
+        "documentos",
+        "dato",
+        "datos",
+        "asunto",
+        "parte",
+        "lugar",
+        "momento",
+        "vez",
+        "veces",
+        "era",
+        "eran",
+        "es",
+        "fue",
+        "son",
         # English function words and generic request vocabulary.
-        "the", "of", "about", "and", "with", "for", "what", "which",
-        "where", "who", "how", "when", "like", "lives", "live", "lived",
-        "work", "works", "born", "does", "did", "is", "was", "are",
+        "the",
+        "of",
+        "about",
+        "and",
+        "with",
+        "for",
+        "what",
+        "which",
+        "where",
+        "who",
+        "how",
+        "when",
+        "like",
+        "lives",
+        "live",
+        "lived",
+        "work",
+        "works",
+        "born",
+        "does",
+        "did",
+        "is",
+        "was",
+        "are",
     }
 )
 
@@ -52,12 +205,9 @@ def _fold(value: str) -> str:
 
 _FOLDED_NON_NAME_TOKENS = frozenset(_fold(token) for token in _NON_NAME_TOKENS)
 _STOP_NAMES = "|".join(
-    re.escape(token)
-    for token in sorted(_NON_NAME_TOKENS, key=len, reverse=True)
+    re.escape(token) for token in sorted(_NON_NAME_TOKENS, key=len, reverse=True)
 )
-_NAME_CANDIDATE = (
-    rf"{_NAME_TOKEN}(?:\s+(?!(?:{_STOP_NAMES})\b){_NAME_TOKEN}){{0,2}}"
-)
+_NAME_CANDIDATE = rf"{_NAME_TOKEN}(?:\s+(?!(?:{_STOP_NAMES})\b){_NAME_TOKEN}){{0,2}}"
 
 
 def _clean_name_candidate(raw: str) -> str | None:
@@ -469,6 +619,136 @@ def _has_explicit_request_cue(text: str) -> bool:
     return False
 
 
+_FOLDED_MEDIA_TYPES: dict[str, MediaType] = {
+    "foto": MediaType.photo,
+    "fotos": MediaType.photo,
+    "fotografia": MediaType.photo,
+    "fotografias": MediaType.photo,
+    "photo": MediaType.photo,
+    "photos": MediaType.photo,
+    "picture": MediaType.photo,
+    "pictures": MediaType.photo,
+    "video": MediaType.video,
+    "videos": MediaType.video,
+    "audio": MediaType.audio,
+    "audios": MediaType.audio,
+    "documento": MediaType.document,
+    "documentos": MediaType.document,
+    "document": MediaType.document,
+    "documents": MediaType.document,
+}
+_AMBIGUOUS_MEDIA_TERMS = frozenset(
+    {
+        "archivo",
+        "archivos",
+        "fichero",
+        "ficheros",
+        "imagen",
+        "imagenes",
+        "image",
+        "images",
+        "multimedia",
+        "medio",
+        "medios",
+        "album",
+        "albumes",
+    }
+)
+_MEDIA_NEGATION = re.compile(
+    r"\b(?:no|nunca|jamas|tampoco|ni|sin|not|never|neither|nor|without|"
+    r"dont|doesnt|didnt|isnt|arent|wasnt|werent|cant|cannot|wont)\b"
+)
+_MEDIA_REQUEST_VERB = re.compile(
+    r"\b(?:tienes|tiene|tienen|tenemos|hay|habia|son|estan|muestra|"
+    r"muestras|muestrame|muestranos|ensena|ensenas|ensename|dame|ver|"
+    r"quiero|saber|conocer|informacion|datos|metadatos|hablar|hablame|"
+    r"cuentame|dime|puedes|podrias|sabes|conoces)\b"
+)
+_MEDIA_IMPERATIVE = re.compile(
+    r"^\s*[¡¿]?\s*(?:muestra|muestrame|muestranos|ensena|ensename|dame|"
+    r"hablame|cuentame|dime|quiero|necesito|puedes|podrias|"
+    r"me\s+gustaria|me\s+interesa|tengo\s+curiosidad)\b"
+)
+_MEDIA_QUESTION_START = re.compile(
+    r"^\s*[¿¡]?\s*(?:y\s+)?(?:que|que|cual|cuales|cuantas|cuantos|cuanta|"
+    r"cuanto|tienes|tiene|tienen|hay)\b"
+)
+_MEDIA_VISUAL_CONTENT = re.compile(
+    r"\b(?:quien|quienes|que\s+sale|que\s+hay\s+en|que\s+se\s+ve|"
+    r"que\s+muestra|que\s+tal|como\s+es|como\s+era|que\s+aparece|"
+    r"describe\s+la\s+imagen)\b"
+)
+
+
+def parse_media_request(text: str) -> MediaRequestParseResult:
+    """Parse an explicit metadata-only media request with closed vocabulary.
+
+    This is deliberately a parser, not a new intent: it never changes the
+    router intent, starts no retrieval and never interprets visual content. It
+    only preserves whether a media mention is an explicit metadata request,
+    ambiguous, negated or an incidental mention.
+    """
+    normalized = text.strip() if isinstance(text, str) else ""
+    if not normalized:
+        return MediaRequestParseResult(status=MediaRequestStatus.none)
+    folded = _fold(normalized)
+    tokens = re.findall(r"[a-z0-9]+", folded)
+    media_types: list[MediaType] = []
+    for token in tokens:
+        media_type = _FOLDED_MEDIA_TYPES.get(token)
+        if media_type is not None and media_type not in media_types:
+            media_types.append(media_type)
+    ambiguous = any(token in _AMBIGUOUS_MEDIA_TERMS for token in tokens)
+    if not media_types and not ambiguous:
+        return MediaRequestParseResult(status=MediaRequestStatus.none)
+    frozen_types = tuple(media_types)
+    if _MEDIA_NEGATION.search(folded):
+        return MediaRequestParseResult(
+            status=MediaRequestStatus.negated,
+            media_types=frozen_types,
+        )
+    if (
+        _KNOWLEDGE_CHECK.match(normalized)
+        or _EXCLAMATION_START.match(normalized)
+        or _NARRATIVE_START.match(normalized)
+        or _MEDIA_VISUAL_CONTENT.search(folded)
+    ):
+        return MediaRequestParseResult(
+            status=MediaRequestStatus.incidental,
+            media_types=frozen_types,
+        )
+    has_cue = (
+        _REQUEST_CUE_PREFIX.match(normalized) is not None
+        or _MEDIA_IMPERATIVE.match(folded) is not None
+        or bool({"informacion", "datos", "metadatos"} & set(tokens))
+        or (
+            _MEDIA_QUESTION_START.match(folded) is not None
+            and _MEDIA_REQUEST_VERB.search(folded) is not None
+        )
+        or (
+            ("?" in normalized or "¿" in normalized)
+            and _MEDIA_REQUEST_VERB.search(folded) is not None
+        )
+    )
+    if not has_cue:
+        return MediaRequestParseResult(
+            status=MediaRequestStatus.incidental,
+            media_types=frozen_types,
+        )
+    if ambiguous:
+        return MediaRequestParseResult(
+            status=MediaRequestStatus.ambiguous,
+            media_types=frozen_types,
+        )
+    if not frozen_types:
+        return MediaRequestParseResult(status=MediaRequestStatus.ambiguous)
+    return MediaRequestParseResult(
+        status=MediaRequestStatus.valid,
+        media_types=frozen_types,
+        scope=MediaScope.explicit_metadata(frozen_types),
+    )
+
+
 @dataclass(frozen=True)
 class RouteResult:
     intent: Intent
@@ -476,6 +756,95 @@ class RouteResult:
     fact_topic: FactTopic | None = None
     follow_up_topic: str | None = None
     relationship_role: RelationshipRoleQuery | None = None
+    relational_pattern: str | None = None
+    request_class: RequestClass | None = None
+    person_query_mode: PersonQueryMode | None = None
+    activity: str | None = None
+    fact_types: tuple[str, ...] = ()
+    relationship_types: tuple[str, ...] = ()
+    query_relationship_types: tuple[str, ...] = ()
+    relation_label: str | None = None
+    allowed_roles: tuple[str, ...] | None = None
+    dialogue_subject_id: uuid.UUID | None = None
+    claim_subject_id: uuid.UUID | None = None
+    subject_origin: SubjectOrigin | None = None
+    cited_source_ids: tuple[uuid.UUID, ...] = ()
+    revalidated_source_ids: tuple[uuid.UUID, ...] = ()
+    fact_continuation_check: FactContinuationCheck | None = None
+    temporal_scope: TemporalScope | None = None
+    media_scope: MediaScope | None = None
+    semantic_only: bool = False
+
+    def __post_init__(self) -> None:
+        if self.request_class is not None:
+            object.__setattr__(
+                self,
+                "request_class",
+                _coerce_enum(RequestClass, self.request_class, "request_class"),
+            )
+        if self.person_query_mode is not None:
+            object.__setattr__(
+                self,
+                "person_query_mode",
+                _coerce_enum(
+                    PersonQueryMode, self.person_query_mode, "person_query_mode"
+                ),
+            )
+        if self.subject_origin is not None:
+            object.__setattr__(
+                self,
+                "subject_origin",
+                _coerce_enum(SubjectOrigin, self.subject_origin, "subject_origin"),
+            )
+        object.__setattr__(
+            self, "fact_types", _freeze_unique_strings(self.fact_types, "fact_types")
+        )
+        object.__setattr__(
+            self,
+            "relationship_types",
+            _freeze_unique_strings(self.relationship_types, "relationship_types"),
+        )
+        object.__setattr__(
+            self,
+            "query_relationship_types",
+            _freeze_unique_strings(
+                self.query_relationship_types, "query_relationship_types"
+            ),
+        )
+        if self.allowed_roles is not None:
+            object.__setattr__(
+                self,
+                "allowed_roles",
+                _freeze_unique_strings(self.allowed_roles, "allowed_roles"),
+            )
+        for field_name in ("dialogue_subject_id", "claim_subject_id"):
+            value = getattr(self, field_name)
+            if value is not None and not isinstance(value, uuid.UUID):
+                raise TypeError(f"{field_name} must be a UUID or None")
+        object.__setattr__(
+            self,
+            "cited_source_ids",
+            _freeze_unique_uuids(self.cited_source_ids, "cited_source_ids"),
+        )
+        object.__setattr__(
+            self,
+            "revalidated_source_ids",
+            _freeze_unique_uuids(self.revalidated_source_ids, "revalidated_source_ids"),
+        )
+        if self.fact_continuation_check is not None and not isinstance(
+            self.fact_continuation_check, FactContinuationCheck
+        ):
+            raise TypeError("fact_continuation_check must be FactContinuationCheck")
+        if self.temporal_scope is not None and not isinstance(
+            self.temporal_scope, TemporalScope
+        ):
+            raise TypeError("temporal_scope must be TemporalScope")
+        if self.media_scope is not None and not isinstance(
+            self.media_scope, MediaScope
+        ):
+            raise TypeError("media_scope must be MediaScope")
+        if not isinstance(self.semantic_only, bool):
+            raise TypeError("semantic_only must be a boolean")
 
 
 class IntentRouter:
@@ -502,24 +871,59 @@ class IntentRouter:
     """
 
     def route(self, text: str) -> RouteResult:
+        result = self._route_intent(text)
+        media_result = self.parse_media_request(text)
+        if (
+            media_result.status is MediaRequestStatus.valid
+            and media_result.scope is not None
+        ):
+            updates: dict[str, object] = {"media_scope": media_result.scope}
+            if result.request_class in (
+                None,
+                RequestClass.general_chat,
+                RequestClass.unknown,
+            ):
+                updates["request_class"] = RequestClass.media_metadata
+            result = replace(result, **updates)
+        return result
+
+    def parse_media_request(self, text: str) -> MediaRequestParseResult:
+        """Return the closed deterministic media metadata request outcome."""
+        return parse_media_request(text)
+
+    def _route_intent(self, text: str) -> RouteResult:
         normalized = text.strip()
         if not normalized:
-            return RouteResult(intent=Intent.unknown)
+            return RouteResult(
+                intent=Intent.unknown, request_class=RequestClass.unknown
+            )
 
         # A pronoun-only question is not a proper name. Leave it as general
         # chat so the service's pronoun follow-up block can reuse the verified
         # previous subject, or stay safely conversational when none exists.
         if is_explicit_pronoun_question(normalized):
-            return RouteResult(intent=Intent.general_chat)
+            return RouteResult(
+                intent=Intent.general_chat,
+                request_class=RequestClass.general_chat,
+            )
 
         # An explicit relationship role ("mi marido", "¿Y mi pareja?") is an
         # explicit person query, but the subject comes from the conversation's
         # active resolved person rather than from the role words themselves.
         relationship_role = parse_relationship_role_query(normalized)
         if relationship_role is not None:
+            role_types = tuple(
+                relationship_type.value
+                for relationship_type in relationship_role.relationship_types
+            )
             return RouteResult(
                 intent=Intent.person_query,
                 relationship_role=relationship_role,
+                request_class=RequestClass.relationship_role,
+                relationship_types=role_types,
+                query_relationship_types=role_types,
+                relation_label=relationship_role.role,
+                subject_origin=SubjectOrigin.inherited,
             )
 
         lookup_requested = self.is_personal_lookup_request(normalized)
@@ -528,7 +932,13 @@ class IntentRouter:
         if match:
             term = _clean_name_candidate(match.group(1))
             if term:
-                return RouteResult(intent=Intent.person_query, term=term)
+                return RouteResult(
+                    intent=Intent.person_query,
+                    term=term,
+                    request_class=RequestClass.direct_identification,
+                    person_query_mode=PersonQueryMode.direct_identification,
+                    subject_origin=SubjectOrigin.explicit,
+                )
 
         # Natural request phrasings join the same top-priority person query
         # bucket. They never steal generic chat ("Cuéntame un chiste") or
@@ -538,15 +948,30 @@ class IntentRouter:
             if match:
                 term = _clean_name_candidate(match.group("name"))
                 if term:
-                    return RouteResult(intent=Intent.person_query, term=term)
+                    return RouteResult(
+                        intent=Intent.person_query,
+                        term=term,
+                        request_class=RequestClass.person_overview,
+                        person_query_mode=PersonQueryMode.overview,
+                        subject_origin=SubjectOrigin.explicit,
+                        media_scope=APPROVED_OVERVIEW_MEDIA_SCOPE,
+                    )
 
         if _MEMORY_MARKERS.search(normalized):
-            return RouteResult(intent=Intent.memory_query)
+            return RouteResult(
+                intent=Intent.memory_query,
+                request_class=RequestClass.memory_recall,
+                semantic_only=True,
+            )
 
         if _PERSONAL_KNOWLEDGE_MARKERS.search(normalized) and _is_question_like(
             normalized
         ):
-            return RouteResult(intent=Intent.memory_query)
+            return RouteResult(
+                intent=Intent.memory_query,
+                request_class=RequestClass.memory_recall,
+                semantic_only=True,
+            )
 
         fact_topic = classify_fact_question(normalized)
         if (
@@ -556,8 +981,17 @@ class IntentRouter:
         ):
             term = _extract_fact_subject(normalized)
             if term:
+                request_class = (
+                    RequestClass.general_person_facts
+                    if fact_topic is FactTopic.general
+                    else RequestClass.topic_fact
+                )
                 return RouteResult(
-                    intent=Intent.fact_query, term=term, fact_topic=fact_topic
+                    intent=Intent.fact_query,
+                    term=term,
+                    fact_topic=fact_topic,
+                    request_class=request_class,
+                    subject_origin=SubjectOrigin.explicit,
                 )
 
         if lookup_requested and _EVENT_MARKERS.search(normalized):
@@ -568,14 +1002,30 @@ class IntentRouter:
                     event_match.group("arrival") or event_match.group("owner")
                 )
             if term:
-                return RouteResult(intent=Intent.event_query, term=term)
-            return RouteResult(intent=Intent.event_query)
+                return RouteResult(
+                    intent=Intent.event_query,
+                    term=term,
+                    request_class=RequestClass.event_upcoming,
+                    subject_origin=SubjectOrigin.explicit,
+                    temporal_scope=APPROVED_EVENT_TEMPORAL_SCOPE,
+                )
+            return RouteResult(
+                intent=Intent.event_query,
+                request_class=RequestClass.event_upcoming,
+                temporal_scope=APPROVED_EVENT_TEMPORAL_SCOPE,
+            )
 
         for pattern in _ORIENTATION_PATTERNS:
             if pattern.search(normalized):
-                return RouteResult(intent=Intent.orientation_query)
+                return RouteResult(
+                    intent=Intent.orientation_query,
+                    request_class=RequestClass.orientation,
+                )
 
-        return RouteResult(intent=Intent.general_chat)
+        return RouteResult(
+            intent=Intent.general_chat,
+            request_class=RequestClass.general_chat,
+        )
 
     def is_personal_lookup_request(self, text: str) -> bool:
         """True only for a message that asks the assistant for personal data.
@@ -675,7 +1125,13 @@ class IntentRouter:
         topic = classify_fact_question(normalized)
         if topic is None:
             return None
-        return RouteResult(intent=Intent.fact_query, term=None, fact_topic=topic)
+        return RouteResult(
+            intent=Intent.fact_query,
+            term=None,
+            fact_topic=topic,
+            request_class=RequestClass.fact_continuation,
+            subject_origin=SubjectOrigin.inherited,
+        )
 
     def route_possessive_follow_up(self, text: str) -> RouteResult | None:
         """Classify a follow-up that names a topic with "su"/"sus".
@@ -704,6 +1160,8 @@ class IntentRouter:
             term=None,
             fact_topic=topic,
             follow_up_topic=FOLLOW_UP_TOPIC_LABELS.get(topic),
+            request_class=RequestClass.fact_continuation,
+            subject_origin=SubjectOrigin.inherited,
         )
 
     def route_pronoun_follow_up(self, text: str) -> RouteResult | None:
@@ -720,5 +1178,18 @@ class IntentRouter:
         if _extract_fact_subject(normalized) is not None:
             return None
         if any(pattern.match(normalized) for pattern in _PRONOUN_FOLLOW_UP_PATTERNS):
-            return RouteResult(intent=Intent.person_query)
+            if _EXPLICIT_PRONOUN_QUESTION.match(normalized) is not None:
+                return RouteResult(
+                    intent=Intent.person_query,
+                    request_class=RequestClass.direct_identification,
+                    person_query_mode=PersonQueryMode.direct_identification,
+                    subject_origin=SubjectOrigin.inherited,
+                )
+            return RouteResult(
+                intent=Intent.person_query,
+                request_class=RequestClass.person_overview,
+                person_query_mode=PersonQueryMode.overview,
+                subject_origin=SubjectOrigin.inherited,
+                media_scope=APPROVED_OVERVIEW_MEDIA_SCOPE,
+            )
         return None

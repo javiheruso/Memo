@@ -32,6 +32,7 @@ from app.domain.answer_contract import RelevanceState
 from app.domain.enums import Intent, RelationshipType
 from app.models import Memory
 from app.retrieval.context_builder import (
+    AnswerContext,
     EventItem,
     FactItem,
     MediaItem,
@@ -39,6 +40,17 @@ from app.retrieval.context_builder import (
     RelationshipItem,
 )
 from app.retrieval.fact_topics import FactTopic, fact_matches_topic
+from app.retrieval.intent_router import RouteResult
+from app.retrieval.query_descriptor import (
+    FactContinuationCheck,
+    FactContinuationStatus,
+    MediaScope,
+    PersonQueryMode,
+    RequestClass,
+    SubjectOrigin,
+    TemporalScope,
+    _freeze_unique_uuids,
+)
 from app.services.relational_adapter import activity_matches_memory, activity_tokens
 
 _NEGATION = re.compile(
@@ -76,6 +88,14 @@ def _freeze_strings(values: Any, field_name: str) -> tuple[str, ...]:
     return tuple(normalized)
 
 
+def _coerce_optional_enum(enum_type: Any, value: Any, field_name: str) -> Any:
+    if value is None:
+        return None
+    if isinstance(value, enum_type):
+        return value
+    return enum_type(value)
+
+
 @dataclass(frozen=True, slots=True)
 class RelevanceRequest:
     """Deterministic request description used for classification.
@@ -84,6 +104,13 @@ class RelevanceRequest:
     allowlists. ``claim_subject_id`` is the target/owner role the claim must
     occupy in the original record; it is never derived from an ambient context
     subject. ``activity`` is the explicit memory-participant activity phrase.
+
+    R3.2a additive descriptor fields preserve the original producer's closed
+    request class, direct-identification/overview distinction, subject
+    provenance, relational orientation/roles, approved temporal/media scopes,
+    cited/revalidated continuation source ids and the accepted-offer fact
+    continuation check. They are descriptive only: a caller-provided id or
+    flag is never proof of authorization, resolution or revalidation.
     """
 
     intent: Intent = Intent.unknown
@@ -95,6 +122,17 @@ class RelevanceRequest:
     claim_subject_id: uuid.UUID | None = None
     allowed_roles: tuple[str, ...] | None = None
     semantic_only: bool = False
+    request_class: RequestClass | None = None
+    person_query_mode: PersonQueryMode | None = None
+    dialogue_subject_id: uuid.UUID | None = None
+    subject_origin: SubjectOrigin | None = None
+    query_relationship_types: tuple[str, ...] = ()
+    relation_label: str | None = None
+    temporal_scope: TemporalScope | None = None
+    media_scope: MediaScope | None = None
+    cited_source_ids: tuple[uuid.UUID, ...] = ()
+    revalidated_source_ids: tuple[uuid.UUID, ...] = ()
+    fact_continuation_check: FactContinuationCheck | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.intent, Intent):
@@ -115,20 +153,73 @@ class RelevanceRequest:
                 "relationship_types",
             ),
         )
+        object.__setattr__(
+            self,
+            "query_relationship_types",
+            _freeze_strings(
+                (
+                    item.value if isinstance(item, RelationshipType) else item
+                    for item in self.query_relationship_types
+                ),
+                "query_relationship_types",
+            ),
+        )
         if self.allowed_roles is not None:
             object.__setattr__(
                 self,
                 "allowed_roles",
                 _freeze_strings(self.allowed_roles, "allowed_roles"),
             )
-        if self.claim_subject_id is not None and not isinstance(
-            self.claim_subject_id, uuid.UUID
+        for field_name in (
+            "claim_subject_id",
+            "dialogue_subject_id",
         ):
-            raise TypeError("claim_subject_id must be a UUID")
+            value = getattr(self, field_name)
+            if value is not None and not isinstance(value, uuid.UUID):
+                raise TypeError(f"{field_name} must be a UUID")
         if not isinstance(self.semantic_only, bool):
             raise TypeError("semantic_only must be a boolean")
         if self.activity is not None and not isinstance(self.activity, str):
             raise TypeError("activity must be a string or None")
+        object.__setattr__(
+            self,
+            "request_class",
+            _coerce_optional_enum(RequestClass, self.request_class, "request_class"),
+        )
+        object.__setattr__(
+            self,
+            "person_query_mode",
+            _coerce_optional_enum(
+                PersonQueryMode, self.person_query_mode, "person_query_mode"
+            ),
+        )
+        object.__setattr__(
+            self,
+            "subject_origin",
+            _coerce_optional_enum(SubjectOrigin, self.subject_origin, "subject_origin"),
+        )
+        object.__setattr__(
+            self,
+            "cited_source_ids",
+            _freeze_unique_uuids(self.cited_source_ids, "cited_source_ids"),
+        )
+        object.__setattr__(
+            self,
+            "revalidated_source_ids",
+            _freeze_unique_uuids(self.revalidated_source_ids, "revalidated_source_ids"),
+        )
+        if self.temporal_scope is not None and not isinstance(
+            self.temporal_scope, TemporalScope
+        ):
+            raise TypeError("temporal_scope must be TemporalScope")
+        if self.media_scope is not None and not isinstance(
+            self.media_scope, MediaScope
+        ):
+            raise TypeError("media_scope must be MediaScope")
+        if self.fact_continuation_check is not None and not isinstance(
+            self.fact_continuation_check, FactContinuationCheck
+        ):
+            raise TypeError("fact_continuation_check must be a FactContinuationCheck")
 
     @classmethod
     def from_plan(
@@ -143,7 +234,15 @@ class RelevanceRequest:
         fact_topic = getattr(plan, "fact_topic", None)
         fact_types = tuple(getattr(plan, "fact_types", ()) or ())
         relationship_types = tuple(getattr(plan, "target_relationship_types", ()) or ())
+        query_relationship_types = tuple(
+            getattr(plan, "query_relationship_types", ()) or ()
+        )
         activity = getattr(plan, "activity", None)
+        request_class = {
+            "relation_person": RequestClass.relation_person,
+            "memory_participant_activity": (RequestClass.memory_participant_activity),
+            "related_fact": RequestClass.related_fact,
+        }.get(pattern)
         return cls(
             intent=intent or Intent(getattr(plan, "intent_name", "unknown")),
             fact_topic=fact_topic,
@@ -152,6 +251,72 @@ class RelevanceRequest:
             relationship_types=relationship_types,
             activity=activity,
             claim_subject_id=claim_subject_id,
+            request_class=request_class,
+            query_relationship_types=query_relationship_types,
+            relation_label=getattr(plan, "role_label", None),
+        )
+
+    @classmethod
+    def from_route(
+        cls,
+        route: RouteResult,
+        *,
+        claim_subject_id: uuid.UUID | None = None,
+        intent: Intent | None = None,
+    ) -> RelevanceRequest:
+        """Build a request from a RouteResult's additive descriptor fields."""
+        return cls(
+            intent=intent or route.intent,
+            fact_topic=route.fact_topic,
+            fact_types=route.fact_types,
+            relational_pattern=route.relational_pattern,
+            relationship_types=route.relationship_types,
+            activity=route.activity,
+            claim_subject_id=claim_subject_id or route.claim_subject_id,
+            allowed_roles=route.allowed_roles,
+            semantic_only=route.semantic_only,
+            request_class=route.request_class,
+            person_query_mode=route.person_query_mode,
+            dialogue_subject_id=route.dialogue_subject_id,
+            subject_origin=route.subject_origin,
+            query_relationship_types=route.query_relationship_types,
+            relation_label=route.relation_label,
+            temporal_scope=route.temporal_scope,
+            media_scope=route.media_scope,
+            cited_source_ids=route.cited_source_ids,
+            revalidated_source_ids=route.revalidated_source_ids,
+            fact_continuation_check=route.fact_continuation_check,
+        )
+
+    @classmethod
+    def from_context(
+        cls,
+        context: AnswerContext,
+        *,
+        claim_subject_id: uuid.UUID | None = None,
+    ) -> RelevanceRequest:
+        """Build a request from an AnswerContext's additive descriptor fields."""
+        return cls(
+            intent=context.intent,
+            fact_topic=context.fact_topic,
+            fact_types=context.fact_types,
+            relational_pattern=context.relational_pattern,
+            relationship_types=context.relationship_types,
+            activity=context.activity,
+            claim_subject_id=claim_subject_id or context.claim_subject_id,
+            allowed_roles=context.allowed_roles,
+            semantic_only=context.semantic_only,
+            request_class=context.request_class,
+            person_query_mode=context.person_query_mode,
+            dialogue_subject_id=context.dialogue_subject_id,
+            subject_origin=context.subject_origin,
+            query_relationship_types=context.query_relationship_types,
+            relation_label=context.relation_label,
+            temporal_scope=context.temporal_scope,
+            media_scope=context.media_scope,
+            cited_source_ids=context.cited_source_ids,
+            revalidated_source_ids=context.revalidated_source_ids,
+            fact_continuation_check=context.fact_continuation_check,
         )
 
 
@@ -167,14 +332,32 @@ def classify_fact_relevance(
         # General chat and unknown turns have no personal-claim relevance
         # authority, regardless of a stray topic or typed fact allowlist.
         return RelevanceState.indeterminate
-    if request.fact_topic is FactTopic.general:
-        # The broad ``general`` family is not a precise relevance signal and
-        # must win over plan ``fact_types``.
+    check = request.fact_continuation_check
+    check_applies = check is not None and request.request_class in (
+        None,
+        RequestClass.fact_continuation,
+        RequestClass.accepted_offer_fact,
+    )
+    if (
+        check_applies
+        and check is not None
+        and check.status is not FactContinuationStatus.valid
+    ):
+        # Mixed, revoked, incomplete or ownership-free accepted-offer fact
+        # continuation evidence cannot enable a personal claim.
         return RelevanceState.indeterminate
     if item.subject_person_id is None:
         return RelevanceState.indeterminate
     if request.semantic_only:
         return RelevanceState.indeterminate
+    if (
+        check_applies
+        and check is not None
+        and check.status is FactContinuationStatus.valid
+        and check.subject_person_id is not None
+        and item.subject_person_id != check.subject_person_id
+    ):
+        return RelevanceState.irrelevant
     if (
         request.claim_subject_id is not None
         and item.subject_person_id != request.claim_subject_id
@@ -182,12 +365,25 @@ def classify_fact_relevance(
         # The fact belongs to another subject (or related_person_id was
         # mistaken for the owner): explicit cross-person mismatch.
         return RelevanceState.irrelevant
+    accepted_offer_valid = (
+        check_applies
+        and check is not None
+        and check.status is FactContinuationStatus.valid
+        and request.request_class is RequestClass.accepted_offer_fact
+    )
+    if request.fact_topic is FactTopic.general and not accepted_offer_valid:
+        # The broad ``general`` family is not a precise relevance signal and
+        # must win over plan ``fact_types``. Validated accepted-offer fact
+        # continuations are the approved bounded exception.
+        return RelevanceState.indeterminate
     if request.fact_types:
         if not item.fact_type:
             return RelevanceState.indeterminate
         if item.fact_type in request.fact_types:
             return RelevanceState.relevant
         return RelevanceState.irrelevant
+    if accepted_offer_valid:
+        return RelevanceState.relevant
     if request.fact_topic is not None:
         if not item.fact_type:
             return RelevanceState.indeterminate

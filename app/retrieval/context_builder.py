@@ -36,6 +36,18 @@ from app.policies.trust import (
     is_answerable_relationship_status,
 )
 from app.retrieval.entity_resolver import PersonCandidate, Resolution, ResolutionKind
+from app.retrieval.fact_topics import FactTopic
+from app.retrieval.query_descriptor import (
+    FactContinuationCheck,
+    MediaScope,
+    PersonQueryMode,
+    RequestClass,
+    SubjectOrigin,
+    TemporalScope,
+    _coerce_enum,
+    _freeze_unique_strings,
+    _freeze_unique_uuids,
+)
 from app.retrieval.semantic_retriever import SemanticSearchResult
 from app.retrieval.structured_retriever import PersonData
 
@@ -615,6 +627,102 @@ class AnswerContext:
     relational_pattern: str | None = None
     relation_label: str | None = None
     now: datetime = field(default_factory=lambda: datetime.now(UTC))
+    # Additive R3.2a request-descriptor metadata. Producer values are carried
+    # verbatim; callers never infer authorization, resolution or revalidation
+    # from these fields alone.
+    fact_topic: FactTopic | None = None
+    request_class: RequestClass | None = None
+    person_query_mode: PersonQueryMode | None = None
+    activity: str | None = None
+    fact_types: tuple[str, ...] = ()
+    relationship_types: tuple[str, ...] = ()
+    query_relationship_types: tuple[str, ...] = ()
+    allowed_roles: tuple[str, ...] | None = None
+    dialogue_subject_id: uuid.UUID | None = None
+    claim_subject_id: uuid.UUID | None = None
+    subject_origin: SubjectOrigin | None = None
+    cited_source_ids: tuple[uuid.UUID, ...] = ()
+    revalidated_source_ids: tuple[uuid.UUID, ...] = ()
+    fact_continuation_check: FactContinuationCheck | None = None
+    temporal_scope: TemporalScope | None = None
+    media_scope: MediaScope | None = None
+    semantic_only: bool = False
+
+    def __post_init__(self) -> None:
+        if self.fact_topic is not None and not isinstance(self.fact_topic, FactTopic):
+            object.__setattr__(self, "fact_topic", FactTopic(self.fact_topic))
+        if self.request_class is not None:
+            object.__setattr__(
+                self,
+                "request_class",
+                _coerce_enum(RequestClass, self.request_class, "request_class"),
+            )
+        if self.person_query_mode is not None:
+            object.__setattr__(
+                self,
+                "person_query_mode",
+                _coerce_enum(
+                    PersonQueryMode, self.person_query_mode, "person_query_mode"
+                ),
+            )
+        if self.subject_origin is not None:
+            object.__setattr__(
+                self,
+                "subject_origin",
+                _coerce_enum(SubjectOrigin, self.subject_origin, "subject_origin"),
+            )
+        object.__setattr__(
+            self, "fact_types", _freeze_unique_strings(self.fact_types, "fact_types")
+        )
+        object.__setattr__(
+            self,
+            "relationship_types",
+            _freeze_unique_strings(self.relationship_types, "relationship_types"),
+        )
+        object.__setattr__(
+            self,
+            "query_relationship_types",
+            _freeze_unique_strings(
+                self.query_relationship_types, "query_relationship_types"
+            ),
+        )
+        if self.allowed_roles is not None:
+            object.__setattr__(
+                self,
+                "allowed_roles",
+                _freeze_unique_strings(self.allowed_roles, "allowed_roles"),
+            )
+        for field_name in (
+            "dialogue_subject_id",
+            "claim_subject_id",
+        ):
+            value = getattr(self, field_name)
+            if value is not None and not isinstance(value, uuid.UUID):
+                raise TypeError(f"{field_name} must be a UUID or None")
+        object.__setattr__(
+            self,
+            "cited_source_ids",
+            _freeze_unique_uuids(self.cited_source_ids, "cited_source_ids"),
+        )
+        object.__setattr__(
+            self,
+            "revalidated_source_ids",
+            _freeze_unique_uuids(self.revalidated_source_ids, "revalidated_source_ids"),
+        )
+        if self.fact_continuation_check is not None and not isinstance(
+            self.fact_continuation_check, FactContinuationCheck
+        ):
+            raise TypeError("fact_continuation_check must be FactContinuationCheck")
+        if self.temporal_scope is not None and not isinstance(
+            self.temporal_scope, TemporalScope
+        ):
+            raise TypeError("temporal_scope must be TemporalScope")
+        if self.media_scope is not None and not isinstance(
+            self.media_scope, MediaScope
+        ):
+            raise TypeError("media_scope must be MediaScope")
+        if not isinstance(self.semantic_only, bool):
+            raise TypeError("semantic_only must be a boolean")
 
     @property
     def contract_ready_media(self) -> tuple[MediaItem, ...]:
@@ -791,6 +899,9 @@ class ContextBuilder:
             probable_relations=probable_relations,
             policies=policies,
             relationship_role=role,
+            request_class=RequestClass.relationship_role,
+            relation_label=role,
+            subject_origin=(SubjectOrigin.inherited if person is not None else None),
         )
 
     def build_from_memories(
@@ -818,11 +929,14 @@ class ContextBuilder:
                 "sensitive_content_filtered: "
                 f"{filtered_count} semantic memories excluded"
             )
+        semantic_only = retrieval_origin is RetrievalOrigin.semantic
         return AnswerContext(
             intent=intent,
             term=term,
             memories=items,
             policies=policies,
+            request_class=(RequestClass.memory_recall if semantic_only else None),
+            semantic_only=semantic_only,
         )
 
     def build_from_semantic_memories(

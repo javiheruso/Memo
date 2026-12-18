@@ -102,6 +102,13 @@ from app.retrieval.interpreter_verifier import (
     InterpreterVerifier,
     VerifiedInterpreterRoute,
 )
+from app.retrieval.query_descriptor import (
+    FactContinuationCheck,
+    FactContinuationStatus,
+    RequestClass,
+    SubjectOrigin,
+    evaluate_fact_continuation,
+)
 from app.retrieval.relational_plan import (
     RelationalPattern,
     RelationalPlan,
@@ -171,6 +178,126 @@ def _with_grounded_subject(
             usage_type="subject",
         ),
     ]
+
+
+def _apply_route_descriptor(
+    context: AnswerContext,
+    route: RouteResult,
+    resolution: Resolution | None = None,
+) -> AnswerContext:
+    """Propagate original producer descriptor fields onto the context.
+
+    Existing behavior is untouched: only the additive descriptor fields are
+    copied from the already-produced route (and its verified resolution/context
+    subject) into the context. Caller-supplied ids are not authorization proof.
+    """
+    check = route.fact_continuation_check or context.fact_continuation_check
+    preserve_renderer_fields = context.resolution is ResolutionKind.ambiguous or bool(
+        context.candidates
+    )
+    if preserve_renderer_fields:
+        # Ambiguous/candidate contexts are rendered as a clarification. Their
+        # existing relational_pattern/relation_label are renderer-facing and
+        # must not be overwritten by additive route descriptor metadata.
+        relational_pattern = context.relational_pattern
+        relation_label = context.relation_label
+    else:
+        relational_pattern = route.relational_pattern or context.relational_pattern
+        relation_label = route.relation_label or context.relation_label
+    dialogue_id = route.dialogue_subject_id or context.dialogue_subject_id
+    check_invalid = (
+        check is not None and check.status is not FactContinuationStatus.valid
+    )
+    if dialogue_id is None and not check_invalid:
+        person = None
+        if resolution is not None:
+            person = resolution.person
+        if person is None:
+            person = context.person
+        if person is not None:
+            dialogue_id = person.id
+    claim_id = route.claim_subject_id or context.claim_subject_id
+    if (
+        claim_id is None
+        and dialogue_id is not None
+        and relational_pattern != RelationalPattern.relation_person.value
+    ):
+        claim_id = dialogue_id
+    return replace(
+        context,
+        relational_pattern=relational_pattern,
+        relation_label=relation_label,
+        fact_topic=route.fact_topic or context.fact_topic,
+        request_class=route.request_class or context.request_class,
+        person_query_mode=route.person_query_mode or context.person_query_mode,
+        activity=route.activity if route.activity is not None else context.activity,
+        fact_types=route.fact_types or context.fact_types,
+        relationship_types=route.relationship_types or context.relationship_types,
+        query_relationship_types=(
+            route.query_relationship_types or context.query_relationship_types
+        ),
+        allowed_roles=(
+            route.allowed_roles
+            if route.allowed_roles is not None
+            else context.allowed_roles
+        ),
+        dialogue_subject_id=dialogue_id,
+        claim_subject_id=claim_id,
+        subject_origin=route.subject_origin or context.subject_origin,
+        cited_source_ids=route.cited_source_ids or context.cited_source_ids,
+        revalidated_source_ids=(
+            route.revalidated_source_ids or context.revalidated_source_ids
+        ),
+        fact_continuation_check=check,
+        temporal_scope=route.temporal_scope or context.temporal_scope,
+        media_scope=route.media_scope or context.media_scope,
+        semantic_only=route.semantic_only or context.semantic_only,
+    )
+
+
+def _relational_plan_route(plan: RelationalPlan) -> RouteResult:
+    """Preserve original relational-plan descriptor fields on a RouteResult."""
+    request_class = {
+        RelationalPattern.relation_person: RequestClass.relation_person,
+        RelationalPattern.memory_participant_activity: (
+            RequestClass.memory_participant_activity
+        ),
+        RelationalPattern.related_fact: RequestClass.related_fact,
+    }[plan.pattern]
+    return RouteResult(
+        intent=Intent(plan.intent_name),
+        term=plan.anchor_term,
+        fact_topic=plan.fact_topic,
+        relational_pattern=plan.pattern.value,
+        request_class=request_class,
+        activity=plan.activity,
+        fact_types=plan.fact_types,
+        relationship_types=plan.target_relationship_types,
+        query_relationship_types=plan.query_relationship_types,
+        relation_label=plan.role_label,
+        subject_origin=SubjectOrigin.explicit,
+        semantic_only=False,
+    )
+
+
+def _with_carried_subject_sources(
+    route: RouteResult,
+    subject: Person,
+    window: ConversationWindow | None,
+) -> RouteResult:
+    """Attach the prior turn's cited/revalidated subject ids to a follow-up."""
+    cited: tuple[uuid.UUID, ...] = ()
+    if window is not None:
+        turn = window.latest_assistant_turn
+        if turn is not None:
+            cited = tuple(source.entity_id for source in turn.sources)
+    revalidated = (subject.id,) if subject.id in cited else ()
+    return replace(
+        route,
+        dialogue_subject_id=subject.id,
+        cited_source_ids=cited,
+        revalidated_source_ids=revalidated,
+    )
 
 
 def _term_looks_like_proper_name(term: str | None) -> bool:
@@ -529,11 +656,7 @@ class ConversationService:
             parse_relational_plan(text) if self._admission is not None else None
         )
         if relational_plan is not None:
-            route = RouteResult(
-                intent=Intent(relational_plan.intent_name),
-                term=relational_plan.anchor_term,
-                fact_topic=relational_plan.fact_topic,
-            )
+            route = _relational_plan_route(relational_plan)
         lookup_requested = (
             self._router.is_personal_lookup_request(text) or relational_plan is not None
         )
@@ -623,7 +746,9 @@ class ConversationService:
                             follow_up_resolution = Resolution.from_people(
                                 subject.display_name, [subject]
                             )
-                            route = follow_up_route
+                            route = _with_carried_subject_sources(
+                                follow_up_route, subject, window
+                            )
                 else:
                     # Possessive follow-ups ("Háblame sobre su infancia") keep
                     # the immediately previous resolved person, whether that
@@ -640,7 +765,9 @@ class ConversationService:
                                     subject.display_name, [subject]
                                 )
                                 follow_up_topic = possessive_route.follow_up_topic
-                                route = possessive_route
+                                route = _with_carried_subject_sources(
+                                    possessive_route, subject, window
+                                )
                     else:
                         # Pronoun follow-ups ("¿Y ella?", "¿Qué sabes de él?")
                         # also need an immediately previous resolved person.
@@ -655,7 +782,9 @@ class ConversationService:
                                     follow_up_resolution = Resolution.from_people(
                                         subject.display_name, [subject]
                                     )
-                                    route = pronoun_route
+                                    route = _with_carried_subject_sources(
+                                        pronoun_route, subject, window
+                                    )
 
             # Only a turn the deterministic router and carry-over rules left
             # unresolved may use the verified interpreter route. The explicit
@@ -761,6 +890,7 @@ class ConversationService:
             if follow_up_topic is not None:
                 context = replace(context, follow_up_topic=follow_up_topic)
 
+            context = _apply_route_descriptor(context, route, resolution=resolution)
             context = apply_to_context(
                 context, sensitive_evaluation, positive_topics=positive_topics
             )
@@ -892,6 +1022,7 @@ class ConversationService:
 
         sources = offer_turn.sources
         excluded = {source.entity_id for source in sources}
+        cited_source_ids = tuple(source.entity_id for source in sources)
 
         memory_ids = [
             source.entity_id for source in sources if source.entity_type == "memory"
@@ -912,30 +1043,65 @@ class ConversationService:
                 filtered += len(blocked)
                 memories.extend(safe)
             if memories:
+                route = RouteResult(
+                    intent=Intent.memory_query,
+                    request_class=RequestClass.accepted_offer_memory,
+                    subject_origin=SubjectOrigin.inherited,
+                    cited_source_ids=cited_source_ids,
+                    revalidated_source_ids=tuple(memory.id for memory in memories),
+                )
+                context = self._context_builder.build_from_memories(
+                    memories,
+                    filtered_count=filtered,
+                    retrieval_origin=RetrievalOrigin.continuation,
+                )
                 return _Continuation(
-                    route=RouteResult(intent=Intent.memory_query),
-                    context=self._context_builder.build_from_memories(
-                        memories,
-                        filtered_count=filtered,
-                        retrieval_origin=RetrievalOrigin.continuation,
-                    ),
+                    route=route,
+                    context=_apply_route_descriptor(context, route),
                 )
 
+        fact_check: FactContinuationCheck | None = None
         fact_ids = [
             source.entity_id for source in sources if source.entity_type == "fact"
         ]
         if fact_ids:
-            facts = [
-                fact
-                for fact_id in fact_ids
-                if (fact := await self._facts.get(fact_id)) is not None
-                and is_answerable_fact_status(fact.status)
-                and (self._admission is None or self._admission.admit_fact(fact))
-            ]
+            facts = []
+            revoked_or_unauthorized_ids: list[uuid.UUID] = []
+            missing_source_ids: list[uuid.UUID] = []
+            for fact_id in fact_ids:
+                fact = await self._facts.get(fact_id)
+                if fact is None:
+                    missing_source_ids.append(fact_id)
+                    continue
+                if not is_answerable_fact_status(fact.status):
+                    revoked_or_unauthorized_ids.append(fact_id)
+                    continue
+                if self._admission is not None and not self._admission.admit_fact(fact):
+                    revoked_or_unauthorized_ids.append(fact_id)
+                    continue
+                facts.append(fact)
+            fact_check = evaluate_fact_continuation(
+                fact_ids,
+                facts,
+                revoked_or_unauthorized_ids=revoked_or_unauthorized_ids,
+                incomplete_source_ids=missing_source_ids,
+            )
             if facts:
                 subject = await self._authorized_person(facts[0].subject_person_id)
                 if subject is not None:
                     resolution = Resolution.from_people(subject.display_name, [subject])
+                    route = RouteResult(
+                        intent=Intent.fact_query,
+                        term=subject.display_name,
+                        fact_topic=FactTopic.general,
+                        request_class=RequestClass.accepted_offer_fact,
+                        subject_origin=SubjectOrigin.inherited,
+                        dialogue_subject_id=fact_check.subject_person_id,
+                        claim_subject_id=fact_check.subject_person_id,
+                        cited_source_ids=cited_source_ids,
+                        revalidated_source_ids=tuple(fact.id for fact in facts),
+                        fact_continuation_check=fact_check,
+                    )
                     context = self._build_person_context(
                         PersonData(
                             person=subject,
@@ -950,12 +1116,10 @@ class ConversationService:
                         retrieval_origin=RetrievalOrigin.continuation,
                     )
                     return _Continuation(
-                        route=RouteResult(
-                            intent=Intent.fact_query,
-                            term=subject.display_name,
-                            fact_topic=FactTopic.general,
+                        route=route,
+                        context=_apply_route_descriptor(
+                            context, route, resolution=resolution
                         ),
-                        context=context,
                         resolution=resolution,
                     )
 
@@ -991,16 +1155,27 @@ class ConversationService:
                     or data.media
                 ):
                     resolution = Resolution.from_people(person.display_name, [person])
+                    route = RouteResult(
+                        intent=Intent.person_query,
+                        term=person.display_name,
+                        request_class=RequestClass.accepted_offer_person,
+                        subject_origin=SubjectOrigin.inherited,
+                        dialogue_subject_id=person.id,
+                        claim_subject_id=person.id,
+                        cited_source_ids=cited_source_ids,
+                        revalidated_source_ids=(person.id,),
+                        fact_continuation_check=fact_check,
+                    )
+                    context = self._context_builder.build_from_person_data(
+                        data,
+                        resolution,
+                        intent=Intent.person_query,
+                        retrieval_origin=RetrievalOrigin.continuation,
+                    )
                     return _Continuation(
-                        route=RouteResult(
-                            intent=Intent.person_query,
-                            term=person.display_name,
-                        ),
-                        context=self._context_builder.build_from_person_data(
-                            data,
-                            resolution,
-                            intent=Intent.person_query,
-                            retrieval_origin=RetrievalOrigin.continuation,
+                        route=route,
+                        context=_apply_route_descriptor(
+                            context, route, resolution=resolution
                         ),
                         resolution=resolution,
                     )
@@ -1008,7 +1183,12 @@ class ConversationService:
         # The offer itself is untrusted text, not a stored source. Without a
         # cited source there is no verified context to continue from.
         return _Continuation(
-            route=RouteResult(intent=Intent.general_chat),
+            route=RouteResult(
+                intent=Intent.general_chat,
+                request_class=RequestClass.accepted_offer_no_data,
+                cited_source_ids=cited_source_ids,
+                fact_continuation_check=fact_check,
+            ),
             no_stored_data=True,
         )
 

@@ -16,7 +16,9 @@ from dataclasses import dataclass
 
 from app.domain.enums import Intent
 from app.retrieval.entity_resolver import EntityResolver, Resolution, ResolutionKind
+from app.retrieval.fact_topics import FactTopic
 from app.retrieval.intent_router import RouteResult
+from app.retrieval.query_descriptor import RequestClass, SubjectOrigin
 from app.schemas.interpreter import InterpreterSuggestion
 
 logger = logging.getLogger(__name__)
@@ -87,18 +89,26 @@ class InterpreterVerifier:
                 route=RouteResult(
                     intent=Intent.person_query,
                     term=suggestion.term,
+                    subject_origin=SubjectOrigin.explicit,
                 ),
                 resolution=resolution,
             )
 
         if suggestion.fact_topic is None:
             return None
+        request_class = (
+            RequestClass.general_person_facts
+            if suggestion.fact_topic is FactTopic.general
+            else RequestClass.topic_fact
+        )
         return VerifiedInterpreterRoute(
             route=RouteResult(
                 intent=Intent.fact_query,
                 term=suggestion.term,
                 fact_topic=suggestion.fact_topic,
                 follow_up_topic=suggestion.follow_up_topic,
+                request_class=request_class,
+                subject_origin=SubjectOrigin.explicit,
             ),
             resolution=resolution,
         )
