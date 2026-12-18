@@ -11,7 +11,7 @@ from __future__ import annotations
 import dataclasses
 import uuid
 from collections.abc import Mapping
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 from typing import Any
 
 import pytest
@@ -19,30 +19,48 @@ import pytest
 from app.domain.answer_contract import (
     ALLOWED_REASONS_BY_DECISION,
     DECISION_PRECEDENCE,
+    AbstainCopyVariant,
     AnswerContract,
     AnswerContractError,
     AnswerDecision,
     AnswerReason,
     ClarificationCandidate,
+    ClarificationCopyVariant,
     ContinuityPolicy,
+    ContractCopyInputs,
     ContractDependency,
     ContractSourceRef,
+    DependencyCategory,
+    EventDisplay,
     EventOwnership,
     EvidenceKind,
     EvidenceOrigin,
     EvidenceUnit,
     ExpressionMode,
+    FactDisplay,
     FactOwnership,
+    FollowUpTopic,
+    MediaDisplay,
     MediaOwnership,
     MediaParticipant,
+    MemoryDisplay,
     MemoryOwnership,
     ParticipantRole,
+    PersonDisplay,
     Provenance,
+    QueryCopyClass,
+    RelationshipDisplay,
+    RelationshipLabelCode,
     RelationshipOwnership,
+    RelationshipRoleCode,
     RelevanceAudit,
     RelevanceState,
+    SensitiveCopyVariant,
     SensitivityOutcome,
+    SocialCopyVariant,
     UnitSensitivity,
+    UntrustedClarificationCopy,
+    UntrustedCopyText,
     VerifiedSubject,
     derive_dependencies,
     select_decision,
@@ -51,6 +69,7 @@ from app.domain.enums import (
     EpistemicKind,
     EventStatus,
     FactStatus,
+    MediaType,
     MemoryStatus,
     RelationshipStatus,
     RelationshipType,
@@ -69,6 +88,8 @@ EVENT_ID = uuid.UUID("00000000-0000-0000-0000-000000000013")
 MEDIA_ID = uuid.UUID("00000000-0000-0000-0000-000000000014")
 SOURCE_ID = uuid.UUID("00000000-0000-0000-0000-000000000020")
 SECOND_SOURCE_ID = uuid.UUID("00000000-0000-0000-0000-000000000021")
+CARMEN_ID = uuid.UUID("00000000-0000-0000-0000-000000000030")
+MARIA_ID = uuid.UUID("00000000-0000-0000-0000-000000000031")
 
 
 def _subject(person_id: uuid.UUID = SUBJECT_ID, name: str = "Elena") -> VerifiedSubject:
@@ -210,15 +231,75 @@ def make_media_unit(**overrides: Any) -> EvidenceUnit:
     return EvidenceUnit(**values)
 
 
+def make_relation_unit(
+    *, dialogue_subject_id: uuid.UUID = CARMEN_ID, **overrides: Any
+) -> EvidenceUnit:
+    """Relationship Maria --child_of--> Carmen (Carmen is the dialogue anchor)."""
+
+    if dialogue_subject_id == CARMEN_ID:
+        ownership = RelationshipOwnership(
+            person_a_id=CARMEN_ID,
+            person_b_id=MARIA_ID,
+            relationship_type=RelationshipType.parent_of,
+            oriented_from_person_id=MARIA_ID,
+            oriented_to_person_id=CARMEN_ID,
+        )
+        claim_subject_id = MARIA_ID
+        claim_text = "María es la hija de Carmen"
+    else:
+        ownership = RelationshipOwnership(
+            person_a_id=CARMEN_ID,
+            person_b_id=MARIA_ID,
+            relationship_type=RelationshipType.parent_of,
+            oriented_from_person_id=CARMEN_ID,
+            oriented_to_person_id=MARIA_ID,
+        )
+        claim_subject_id = CARMEN_ID
+        claim_text = "Carmen es la madre de María"
+    values: dict[str, Any] = {
+        "kind": EvidenceKind.relationship,
+        "entity_id": REL_ID,
+        "claim_subject_id": claim_subject_id,
+        "claim_text": claim_text,
+        "epistemic": EpistemicKind.verified_fact,
+        "status": RelationshipStatus.verified,
+        "provenance": _provenance(),
+        "ownership": ownership,
+        "relevance": RelevanceState.relevant,
+        "sensitivity": _sensitivity(),
+        "authorized": True,
+        "admitted": True,
+        "origin": EvidenceOrigin.stored_record,
+    }
+    values.update(overrides)
+    return EvidenceUnit(**values)
+
+
+def make_record_level_memory_unit() -> EvidenceUnit:
+    unit = make_memory_unit(
+        claim_subject_id=None,
+        claim_text="Carmen y Antonio iban a pescar.",
+        ownership=MemoryOwnership(
+            participants=(
+                ParticipantRole(CARMEN_ID, "friend"),
+                ParticipantRole(SUBJECT_ID, "friend"),
+            )
+        ),
+    )
+    return unit
+
+
 def make_grounded_contract(**overrides: Any) -> AnswerContract:
-    subject = overrides.get("subject", _subject())
+    dialogue_subject = overrides.get("dialogue_subject", _subject())
     unit = overrides.get("unit", make_fact_unit())
     values: dict[str, Any] = {
         "decision": AnswerDecision.grounded,
         "reason": AnswerReason.grounded_fact,
-        "subject": subject,
+        "dialogue_subject": dialogue_subject,
         "units": (unit,),
-        "dependencies": derive_dependencies(subject=subject, units=(unit,)),
+        "dependencies": derive_dependencies(
+            dialogue_subject=dialogue_subject, units=(unit,)
+        ),
         "now": NOW,
     }
     overrides = dict(overrides)
@@ -260,6 +341,7 @@ def test_valid_grounded_decision_and_derived_sources() -> None:
 
     assert contract.decision is AnswerDecision.grounded
     assert contract.reason is AnswerReason.grounded_fact
+    assert contract.dialogue_subject == _subject()
     assert contract.subject == _subject()
     assert contract.units == (make_fact_unit(),)
     assert contract.candidates == ()
@@ -277,7 +359,7 @@ def test_valid_grounded_person_without_units_and_orientation_clock() -> None:
     person_contract = AnswerContract(
         decision=AnswerDecision.grounded,
         reason=AnswerReason.grounded_person,
-        subject=_subject(),
+        dialogue_subject=_subject(),
         dependencies=(ContractDependency("person", SUBJECT_ID, "subject"),),
         now=NOW,
     )
@@ -292,6 +374,7 @@ def test_valid_grounded_person_without_units_and_orientation_clock() -> None:
         now=NOW,
     )
     assert clock_contract.units == ()
+    assert clock_contract.dialogue_subject is None
     assert clock_contract.subject is None
     assert clock_contract.dependencies == ()
     assert clock_contract.source_refs == ()
@@ -338,7 +421,7 @@ def test_valid_clarify_decision_carries_only_validated_candidates() -> None:
         dependencies=derive_dependencies(candidates=candidates),
         now=NOW,
     )
-    assert contract.subject is None
+    assert contract.dialogue_subject is None
     assert contract.units == ()
     assert contract.source_refs == (
         ContractSourceRef("person", SUBJECT_ID, "candidate"),
@@ -370,7 +453,7 @@ def test_valid_social_decision_has_no_personal_sources() -> None:
             now=NOW,
         )
         assert contract.units == ()
-        assert contract.subject is None
+        assert contract.dialogue_subject is None
         assert contract.source_refs == ()
         assert contract.dependencies == ()
 
@@ -388,7 +471,7 @@ def test_valid_sensitive_decision_preserves_topic_state_without_claims() -> None
         now=NOW,
     )
     assert contract.units == ()
-    assert contract.subject is None
+    assert contract.dialogue_subject is None
     assert contract.source_refs == ()
     assert contract.dependencies == ()
     assert contract.sensitivity.requested_topic == "la muerte de Antonio"
@@ -604,9 +687,7 @@ def test_now_requires_utc_aware_clock() -> None:
         AnswerContract(
             decision=AnswerDecision.abstain,
             reason=AnswerReason.no_data,
-            now=datetime(
-                2026, 12, 17, 12, 0, tzinfo=timezone(timedelta(hours=2))
-            ),
+            now=datetime(2026, 12, 17, 12, 0, tzinfo=timezone(timedelta(hours=2))),
         )
 
 
@@ -619,7 +700,7 @@ def test_contract_is_frozen_everywhere_and_rejects_mutation() -> None:
     contract = make_grounded_contract(
         units=(unit_fact, unit_memory),
         dependencies=derive_dependencies(
-            subject=_subject(), units=(unit_fact, unit_memory)
+            dialogue_subject=_subject(), units=(unit_fact, unit_memory)
         ),
     )
     _assert_deep_immutable(contract)
@@ -654,7 +735,7 @@ def test_mutable_input_collections_are_copied_and_not_reachable() -> None:
     unit = make_fact_unit()
     units = [unit]
     blocked_topics = ["muerte"]
-    dependencies = list(derive_dependencies(subject=_subject(), units=(unit,)))
+    dependencies = list(derive_dependencies(dialogue_subject=_subject(), units=(unit,)))
     expression_allowed = [ExpressionMode.deterministic]
 
     contract = make_grounded_contract(
@@ -743,9 +824,7 @@ def test_relevance_audit_is_excluded_only_and_never_contributes_sources() -> Non
     assert all(ref.entity_id != OTHER_ID for ref in contract.source_refs)
 
     with pytest.raises(AnswerContractError, match="irrelevant or indeterminate"):
-        RelevanceAudit(
-            EvidenceKind.fact, OTHER_ID, RelevanceState.relevant
-        )
+        RelevanceAudit(EvidenceKind.fact, OTHER_ID, RelevanceState.relevant)
     with pytest.raises(AnswerContractError, match="must not overlap"):
         make_grounded_contract(
             audit=(
@@ -773,11 +852,9 @@ def test_fact_ownership_uses_subject_only_and_rejects_related_target() -> None:
             ),
         )
 
-    dependencies = derive_dependencies(subject=_subject(), units=(unit,))
+    dependencies = derive_dependencies(dialogue_subject=_subject(), units=(unit,))
     assert ContractDependency("person", OTHER_ID, "related") in dependencies
-    contract = make_grounded_contract(
-        units=(unit,), dependencies=dependencies
-    )
+    contract = make_grounded_contract(units=(unit,), dependencies=dependencies)
     assert ContractSourceRef("person", OTHER_ID, "related") in contract.source_refs
 
 
@@ -786,17 +863,12 @@ def test_cross_person_evidence_cannot_support_contract_subject_claim() -> None:
         claim_subject_id=OTHER_ID,
         ownership=FactOwnership(subject_person_id=OTHER_ID),
     )
-    dependencies = (
-        ContractDependency("person", SUBJECT_ID, "subject"),
-        ContractDependency("person", OTHER_ID, "subject"),
-        ContractDependency("fact", FACT_ID, "verified_fact"),
-        ContractDependency("source", SOURCE_ID, "provenance"),
-    )
+    dependencies = derive_dependencies(dialogue_subject=_subject(), units=(unit,))
     with pytest.raises(AnswerContractError, match="cross-person"):
         AnswerContract(
             decision=AnswerDecision.grounded,
             reason=AnswerReason.grounded_fact,
-            subject=_subject(),
+            dialogue_subject=_subject(),
             units=(unit,),
             dependencies=dependencies,
             now=NOW,
@@ -821,19 +893,22 @@ def test_relationship_ownership_preserves_orientation_and_both_endpoints() -> No
         claim_text="Es hija de Elena",
     )
     dependencies = derive_dependencies(
-        subject=_subject(OTHER_ID, "Rosa"), units=(unit,)
+        dialogue_subject=_subject(OTHER_ID, "Rosa"), units=(unit,)
     )
     contract = AnswerContract(
         decision=AnswerDecision.grounded,
         reason=AnswerReason.grounded_relationship,
-        subject=_subject(OTHER_ID, "Rosa"),
+        dialogue_subject=_subject(OTHER_ID, "Rosa"),
         units=(unit,),
         dependencies=dependencies,
         now=NOW,
     )
     assert ContractSourceRef("person", OTHER_ID, "subject") in contract.source_refs
     assert ContractSourceRef("person", SUBJECT_ID, "related") in contract.source_refs
-    assert ContractSourceRef("relationship", REL_ID, "verified_fact") in contract.source_refs
+    assert (
+        ContractSourceRef("relationship", REL_ID, "verified_fact")
+        in contract.source_refs
+    )
 
     with pytest.raises(AnswerContractError, match="original-record ownership"):
         make_relationship_unit(
@@ -880,7 +955,7 @@ def test_memory_event_media_ownership_keep_multiple_participants_and_roles() -> 
     contract = make_grounded_contract(
         units=(memory_unit,),
         dependencies=derive_dependencies(
-            subject=_subject(), units=(memory_unit,)
+            dialogue_subject=_subject(), units=(memory_unit,)
         ),
     )
     assert ContractSourceRef("person", OTHER_ID, "related") in contract.source_refs
@@ -938,7 +1013,9 @@ def test_fact_and_relationship_status_epistemic_integrity() -> None:
 
     with pytest.raises(AnswerContractError, match="pending and rejected relationships"):
         make_relationship_unit(status=RelationshipStatus.pending)
-    with pytest.raises(AnswerContractError, match="probable relationship cannot be upgraded"):
+    with pytest.raises(
+        AnswerContractError, match="probable relationship cannot be upgraded"
+    ):
         make_relationship_unit(
             status=RelationshipStatus.probable,
             epistemic=EpistemicKind.verified_fact,
@@ -968,11 +1045,9 @@ def test_memory_event_and_media_status_epistemic_integrity() -> None:
 
 def test_provenance_is_preserved_and_missing_provenance_is_never_inferred() -> None:
     no_provenance = make_fact_unit(provenance=Provenance())
-    deps = derive_dependencies(subject=_subject(), units=(no_provenance,))
+    deps = derive_dependencies(dialogue_subject=_subject(), units=(no_provenance,))
     assert all(dependency.entity_type != "source" for dependency in deps)
-    contract = make_grounded_contract(
-        units=(no_provenance,), dependencies=deps
-    )
+    contract = make_grounded_contract(units=(no_provenance,), dependencies=deps)
     assert all(ref.entity_type != "source" for ref in contract.source_refs)
 
     preserved = make_fact_unit(
@@ -984,7 +1059,7 @@ def test_provenance_is_preserved_and_missing_provenance_is_never_inferred() -> N
     )
     assert preserved.provenance.source_type is SourceType.document
     assert preserved.provenance.label == "cuaderno"
-    deps = derive_dependencies(subject=_subject(), units=(preserved,))
+    deps = derive_dependencies(dialogue_subject=_subject(), units=(preserved,))
     assert ContractDependency("source", SOURCE_ID, "provenance") in deps
 
     with pytest.raises(AnswerContractError, match="source_type must be one of"):
@@ -996,7 +1071,7 @@ def test_provenance_is_preserved_and_missing_provenance_is_never_inferred() -> N
 
 def test_grounded_dependencies_require_complete_exact_closure() -> None:
     unit = make_fact_unit()
-    required = derive_dependencies(subject=_subject(), units=(unit,))
+    required = derive_dependencies(dialogue_subject=_subject(), units=(unit,))
 
     with pytest.raises(AnswerContractError, match="complete required"):
         make_grounded_contract(units=(unit,), dependencies=required[:-1])
@@ -1018,10 +1093,10 @@ def test_source_refs_are_contract_derived_and_responder_cannot_replace_them() ->
         AnswerContract(
             decision=AnswerDecision.grounded,
             reason=AnswerReason.grounded_fact,
-            subject=_subject(),
+            dialogue_subject=_subject(),
             units=(make_fact_unit(),),
             dependencies=derive_dependencies(
-                subject=_subject(), units=(make_fact_unit(),)
+                dialogue_subject=_subject(), units=(make_fact_unit(),)
             ),
             source_refs=(),  # type: ignore[call-arg]
             now=NOW,
@@ -1101,7 +1176,7 @@ def test_abstain_source_policy_allows_only_explicit_subject_dependency() -> None
     subject_only = AnswerContract(
         decision=AnswerDecision.abstain,
         reason=AnswerReason.no_data,
-        subject=_subject(),
+        dialogue_subject=_subject(),
         dependencies=(ContractDependency("person", SUBJECT_ID, "subject"),),
         now=NOW,
     )
@@ -1112,7 +1187,7 @@ def test_abstain_source_policy_allows_only_explicit_subject_dependency() -> None
     without_source = AnswerContract(
         decision=AnswerDecision.abstain,
         reason=AnswerReason.no_data,
-        subject=_subject(),
+        dialogue_subject=_subject(),
         now=NOW,
     )
     assert without_source.source_refs == ()
@@ -1121,7 +1196,7 @@ def test_abstain_source_policy_allows_only_explicit_subject_dependency() -> None
         AnswerContract(
             decision=AnswerDecision.abstain,
             reason=AnswerReason.unauthorized_access,
-            subject=_subject(),
+            dialogue_subject=_subject(),
             dependencies=(ContractDependency("person", OTHER_ID, "related"),),
             now=NOW,
         )
@@ -1148,11 +1223,13 @@ def test_clarify_and_multiperson_contract_rules_fail_closed() -> None:
             ),
             now=NOW,
         )
-    with pytest.raises(AnswerContractError, match="cannot carry claims or a chosen subject"):
+    with pytest.raises(
+        AnswerContractError, match="cannot carry claims or a chosen subject"
+    ):
         AnswerContract(
             decision=AnswerDecision.clarify,
             reason=AnswerReason.missing_subject,
-            subject=_subject(),
+            dialogue_subject=_subject(),
             now=NOW,
         )
     with pytest.raises(AnswerContractError, match="only validated candidate"):
@@ -1178,7 +1255,7 @@ def test_social_sensitive_and_continuity_boundaries_fail_closed() -> None:
             reason=AnswerReason.greeting,
             units=(make_fact_unit(),),
             dependencies=derive_dependencies(
-                subject=_subject(), units=(make_fact_unit(),)
+                dialogue_subject=_subject(), units=(make_fact_unit(),)
             ),
             now=NOW,
         )
@@ -1200,7 +1277,7 @@ def test_social_sensitive_and_continuity_boundaries_fail_closed() -> None:
             decision=AnswerDecision.sensitive,
             reason=AnswerReason.sensitive_topic_requested,
             sensitivity=SensitivityOutcome(requested_topic="muerte"),
-            subject=_subject(),
+            dialogue_subject=_subject(),
             now=NOW,
         )
 
@@ -1276,6 +1353,609 @@ def test_social_sensitive_and_continuity_boundaries_fail_closed() -> None:
         )
 
 
+# --- R3.1a dialogue subject, claim subject, display/copy, dependencies ------
+
+
+def test_relation_person_separates_dialogue_subject_from_claim_subject() -> None:
+    carmen = _subject(CARMEN_ID, "Carmen")
+    unit = make_relation_unit()
+
+    assert unit.claim_subject_id == MARIA_ID
+    assert unit.ownership.owns_claim(MARIA_ID)
+    assert unit.ownership.owns_claim(CARMEN_ID) is False
+    assert unit.ownership.oriented_from_person_id == MARIA_ID
+    assert unit.ownership.oriented_relationship_type is RelationshipType.child_of
+
+    dependencies = derive_dependencies(dialogue_subject=carmen, units=(unit,))
+    contract = AnswerContract(
+        decision=AnswerDecision.grounded,
+        reason=AnswerReason.grounded_relationship,
+        dialogue_subject=carmen,
+        units=(unit,),
+        dependencies=dependencies,
+        now=NOW,
+    )
+
+    assert contract.dialogue_subject == carmen
+    assert contract.subject == carmen
+    assert contract.source_refs == (
+        ContractSourceRef("person", CARMEN_ID, "subject"),
+        ContractSourceRef("person", MARIA_ID, "related"),
+        ContractSourceRef("relationship", REL_ID, "verified_fact"),
+        ContractSourceRef("source", SOURCE_ID, "provenance"),
+    )
+    assert all(
+        not (
+            ref.entity_type == "person"
+            and ref.entity_id == MARIA_ID
+            and ref.usage_type == "subject"
+        )
+        for ref in contract.source_refs
+    )
+
+    category_by_key = {
+        (
+            dependency.entity_type,
+            dependency.entity_id,
+            dependency.usage_type,
+        ): dependency.category
+        for dependency in dependencies
+    }
+    assert (
+        category_by_key[("person", CARMEN_ID, "subject")]
+        is DependencyCategory.continuity_revocation
+    )
+    assert (
+        category_by_key[("person", MARIA_ID, "related")]
+        is DependencyCategory.identification
+    )
+    assert (
+        category_by_key[("relationship", REL_ID, "verified_fact")]
+        is DependencyCategory.verbalized_evidence
+    )
+    assert (
+        category_by_key[("source", SOURCE_ID, "provenance")]
+        is DependencyCategory.provenance
+    )
+    assert {dependency.category for dependency in dependencies} == frozenset(
+        DependencyCategory
+    )
+    assert contract.validate_source_refs(contract.source_refs) == contract.source_refs
+    _assert_deep_immutable(contract)
+
+
+def test_relationship_orientation_and_cross_subject_limits_fail_closed() -> None:
+    with pytest.raises(AnswerContractError, match="original-record ownership"):
+        make_relationship_unit(
+            claim_subject_id=MARIA_ID,
+            ownership=RelationshipOwnership(
+                person_a_id=CARMEN_ID,
+                person_b_id=MARIA_ID,
+                relationship_type=RelationshipType.parent_of,
+                oriented_from_person_id=CARMEN_ID,
+                oriented_to_person_id=MARIA_ID,
+            ),
+        )
+
+    relation_unit = make_relation_unit()
+    unrelated_dialogue = _subject(THIRD_ID, "Elena")
+    dependencies = derive_dependencies(
+        dialogue_subject=unrelated_dialogue, units=(relation_unit,)
+    )
+    with pytest.raises(AnswerContractError, match="cross-subject relationship"):
+        AnswerContract(
+            decision=AnswerDecision.grounded,
+            reason=AnswerReason.grounded_relationship,
+            dialogue_subject=unrelated_dialogue,
+            units=(relation_unit,),
+            dependencies=dependencies,
+            now=NOW,
+        )
+
+    fact_unit = make_fact_unit()
+    cross_fact_dependencies = derive_dependencies(
+        dialogue_subject=_subject(CARMEN_ID, "Carmen"), units=(fact_unit,)
+    )
+    with pytest.raises(AnswerContractError, match="cross-person"):
+        AnswerContract(
+            decision=AnswerDecision.grounded,
+            reason=AnswerReason.grounded_fact,
+            dialogue_subject=_subject(CARMEN_ID, "Carmen"),
+            units=(fact_unit,),
+            dependencies=cross_fact_dependencies,
+            now=NOW,
+        )
+
+    memory_unit = make_memory_unit()
+    unrelated = _subject(CARMEN_ID, "Carmen")
+    memory_dependencies = derive_dependencies(
+        dialogue_subject=unrelated, units=(memory_unit,)
+    )
+    with pytest.raises(AnswerContractError, match="cross-subject evidence"):
+        AnswerContract(
+            decision=AnswerDecision.grounded,
+            reason=AnswerReason.grounded_memory,
+            dialogue_subject=unrelated,
+            units=(memory_unit,),
+            dependencies=memory_dependencies,
+            now=NOW,
+        )
+
+
+def test_grounded_dialogue_subject_requirements_fail_closed() -> None:
+    fact_unit = make_fact_unit()
+    fact_dependencies = derive_dependencies(units=(fact_unit,))
+    with pytest.raises(AnswerContractError, match="person-directed"):
+        AnswerContract(
+            decision=AnswerDecision.grounded,
+            reason=AnswerReason.grounded_fact,
+            units=(fact_unit,),
+            dependencies=fact_dependencies,
+            now=NOW,
+        )
+
+    with pytest.raises(AnswerContractError, match="verified dialogue subject"):
+        AnswerContract(
+            decision=AnswerDecision.grounded,
+            reason=AnswerReason.grounded_person,
+            now=NOW,
+        )
+
+    memory_unit = make_memory_unit()
+    memory_dependencies = derive_dependencies(units=(memory_unit,))
+    with pytest.raises(AnswerContractError, match="person-directed"):
+        AnswerContract(
+            decision=AnswerDecision.grounded,
+            reason=AnswerReason.grounded_memory,
+            units=(memory_unit,),
+            dependencies=memory_dependencies,
+            now=NOW,
+        )
+
+
+def test_none_claim_subject_is_limited_to_complete_multi_owner_evidence() -> None:
+    memory_unit = make_record_level_memory_unit()
+    assert memory_unit.claim_subject_id is None
+    assert memory_unit.record_level_claim is True
+    dependencies = derive_dependencies(units=(memory_unit,))
+    contract = AnswerContract(
+        decision=AnswerDecision.grounded,
+        reason=AnswerReason.grounded_memory,
+        dialogue_subject=None,
+        units=(memory_unit,),
+        dependencies=dependencies,
+        continuity=ContinuityPolicy(
+            may_continue_topic=True,
+            required_dependencies=dependencies,
+        ),
+        now=NOW,
+    )
+    assert contract.dialogue_subject is None
+    assert contract.source_refs == (
+        ContractSourceRef("person", CARMEN_ID, "related"),
+        ContractSourceRef("person", SUBJECT_ID, "related"),
+        ContractSourceRef("memory", MEMORY_ID, "memory"),
+        ContractSourceRef("source", SOURCE_ID, "provenance"),
+    )
+    assert all(
+        not (ref.entity_type == "person" and ref.usage_type == "subject")
+        for ref in contract.source_refs
+    )
+    assert contract.continuity.may_continue_topic is True
+
+    event_unit = make_event_unit(claim_subject_id=None)
+    event_contract = AnswerContract(
+        decision=AnswerDecision.grounded,
+        reason=AnswerReason.grounded_event,
+        units=(event_unit,),
+        dependencies=derive_dependencies(units=(event_unit,)),
+        now=NOW,
+    )
+    assert event_contract.dialogue_subject is None
+
+    media_unit = make_media_unit(claim_subject_id=None)
+    media_contract = AnswerContract(
+        decision=AnswerDecision.grounded,
+        reason=AnswerReason.grounded_media,
+        units=(media_unit,),
+        dependencies=derive_dependencies(units=(media_unit,)),
+        now=NOW,
+    )
+    assert media_contract.dialogue_subject is None
+
+    with pytest.raises(AnswerContractError, match="required for fact and relationship"):
+        make_fact_unit(claim_subject_id=None)
+    with pytest.raises(AnswerContractError, match="required for fact and relationship"):
+        make_relationship_unit(claim_subject_id=None)
+    with pytest.raises(AnswerContractError, match="multi-participant"):
+        make_memory_unit(
+            claim_subject_id=None,
+            ownership=MemoryOwnership(
+                participants=(ParticipantRole(SUBJECT_ID, "friend"),)
+            ),
+        )
+    with pytest.raises(AnswerContractError, match="multi-participant"):
+        make_event_unit(
+            claim_subject_id=None,
+            ownership=EventOwnership(
+                participants=(ParticipantRole(SUBJECT_ID, "participant"),)
+            ),
+        )
+    with pytest.raises(AnswerContractError, match="multi-participant"):
+        make_media_unit(
+            claim_subject_id=None,
+            ownership=MediaOwnership(
+                participants=(MediaParticipant(SUBJECT_ID, True),)
+            ),
+        )
+
+
+def test_unit_display_snapshots_are_typed_immutable_and_consistent() -> None:
+    elena = PersonDisplay(SUBJECT_ID, "Elena")
+    rosa = PersonDisplay(OTHER_ID, "Rosa")
+    tercero = PersonDisplay(THIRD_ID, "Tercero")
+    carmen = PersonDisplay(CARMEN_ID, "Carmen")
+    maria = PersonDisplay(MARIA_ID, "María")
+
+    fact = make_fact_unit(
+        ownership=FactOwnership(
+            subject_person_id=SUBJECT_ID, related_person_id=OTHER_ID
+        ),
+        display=FactDisplay(related_person=rosa),
+    )
+    assert fact.display == FactDisplay(related_person=rosa)
+
+    relation = make_relation_unit(
+        display=RelationshipDisplay(
+            other_person=maria,
+            person_a=carmen,
+            person_b=maria,
+            role_code=RelationshipRoleCode.pareja,
+            label_code=RelationshipLabelCode.child_of,
+        )
+    )
+    assert relation.display.other_person == maria  # type: ignore[union-attr]
+    assert relation.display.role_code is RelationshipRoleCode.pareja  # type: ignore[union-attr]
+    assert relation.display.label_code is RelationshipLabelCode.child_of  # type: ignore[union-attr]
+
+    memory = make_memory_unit(
+        display=MemoryDisplay(title="Tardes de pesca", participants=(elena,))
+    )
+    assert memory.display.title == "Tardes de pesca"  # type: ignore[union-attr]
+
+    event = make_event_unit(
+        display=EventDisplay(
+            title="Visita",
+            start_at=datetime(2026, 12, 20, 12, 0, tzinfo=UTC),
+            participants=(elena,),
+        )
+    )
+    assert event.display.start_at.year == 2026  # type: ignore[union-attr]
+
+    media = make_media_unit(
+        display=MediaDisplay(
+            media_type=MediaType.photo,
+            approx_date=date(1990, 1, 1),
+            place_text="Santa Pola",
+            participants=(elena,),
+        )
+    )
+    assert media.display.media_type is MediaType.photo  # type: ignore[union-attr]
+    assert media.display.approx_date == date(1990, 1, 1)  # type: ignore[union-attr]
+
+    contract = AnswerContract(
+        decision=AnswerDecision.grounded,
+        reason=AnswerReason.grounded_relationship,
+        dialogue_subject=_subject(CARMEN_ID, "Carmen"),
+        units=(relation,),
+        dependencies=derive_dependencies(
+            dialogue_subject=_subject(CARMEN_ID, "Carmen"), units=(relation,)
+        ),
+        now=NOW,
+    )
+    _assert_deep_immutable(contract)
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        contract.units[0].display.other_person = elena  # type: ignore[misc,union-attr]
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        media.display.place_text = "otra"  # type: ignore[misc,union-attr]
+
+    with pytest.raises(AnswerContractError, match="display must be a"):
+        make_fact_unit(display=MemoryDisplay())
+    with pytest.raises(AnswerContractError, match="fact display related"):
+        make_fact_unit(display=FactDisplay(related_person=rosa))
+    with pytest.raises(AnswerContractError, match="relationship display people"):
+        make_relation_unit(display=RelationshipDisplay(other_person=rosa))
+    with pytest.raises(AnswerContractError, match="unit display participants"):
+        make_memory_unit(display=MemoryDisplay(participants=(tercero,)))
+    with pytest.raises(AnswerContractError, match="unit display participants"):
+        make_media_unit(
+            display=MediaDisplay(media_type=MediaType.photo, participants=(tercero,))
+        )
+    with pytest.raises(AnswerContractError, match="UTC datetime"):
+        EventDisplay(
+            title="Visita",
+            start_at=datetime.fromisoformat("2026-12-20T12:00:00"),
+        )
+    with pytest.raises(AnswerContractError, match="at least one"):
+        RelationshipDisplay()
+    with pytest.raises(AnswerContractError, match="both endpoint"):
+        RelationshipDisplay(other_person=maria, person_a=carmen)
+
+
+def test_copy_inputs_closed_codes_and_trusted_untrusted_boundary() -> None:
+    copy_inputs = ContractCopyInputs(
+        query_class=QueryCopyClass.relation_person,
+        route_term="Eustaquio",
+        follow_up_topic=FollowUpTopic.food,
+        relationship_role=RelationshipRoleCode.pareja,
+        relationship_label=RelationshipLabelCode.child_of,
+    )
+    carmen = _subject(CARMEN_ID, "Carmen")
+    relation = make_relation_unit()
+    dependencies = derive_dependencies(dialogue_subject=carmen, units=(relation,))
+    base = AnswerContract(
+        decision=AnswerDecision.grounded,
+        reason=AnswerReason.grounded_relationship,
+        dialogue_subject=carmen,
+        units=(relation,),
+        dependencies=dependencies,
+        now=NOW,
+    )
+    with_copy = AnswerContract(
+        decision=AnswerDecision.grounded,
+        reason=AnswerReason.grounded_relationship,
+        dialogue_subject=carmen,
+        units=(relation,),
+        dependencies=dependencies,
+        copy_inputs=copy_inputs,
+        now=NOW,
+    )
+    assert with_copy.copy == copy_inputs
+    assert with_copy.copy_inputs.clarification_query_term == "Eustaquio"
+    assert with_copy.dependencies == base.dependencies
+    assert with_copy.source_refs == base.source_refs
+    assert with_copy.audit == base.audit
+    _assert_deep_immutable(with_copy)
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        with_copy.copy_inputs.route_term = "otro"  # type: ignore[misc]
+
+    with pytest.raises(AnswerContractError, match="query_class must be one of"):
+        ContractCopyInputs(query_class="free_form")  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        FollowUpTopic("not_a_topic")
+    with pytest.raises(ValueError):
+        SocialCopyVariant("free_form_copy")
+    with pytest.raises(AnswerContractError, match="must be one of"):
+        ContractCopyInputs(relationship_role="abuelo")  # type: ignore[arg-type]
+    with pytest.raises(AnswerContractError, match="must be a string"):
+        ContractCopyInputs(route_term=UntrustedCopyText("María"))  # type: ignore[arg-type]
+    with pytest.raises(AnswerContractError, match="bounded copy"):
+        ContractCopyInputs(route_term="x" * 121)
+    with pytest.raises(AnswerContractError, match="control characters"):
+        ContractCopyInputs(route_term="María\nCarmen")
+    with pytest.raises(AnswerContractError, match="must be a string"):
+        ContractCopyInputs(
+            positive_topic_label=UntrustedCopyText("la costura")  # type: ignore[arg-type]
+        )
+
+    untrusted = UntrustedClarificationCopy(surface="María", description="mi vecina")
+    clarify = AnswerContract(
+        decision=AnswerDecision.clarify,
+        reason=AnswerReason.identity_conflict,
+        copy_inputs=ContractCopyInputs(
+            query_class=QueryCopyClass.identity_conflict,
+            clarification_variant=ClarificationCopyVariant.identity_conflict,
+            untrusted_clarification=untrusted,
+        ),
+        now=NOW,
+    )
+    assert clarify.copy_inputs.untrusted_clarification == untrusted
+    assert untrusted.trusted is False
+    assert untrusted.copy_only is True
+    assert clarify.units == ()
+    assert clarify.dependencies == ()
+    assert clarify.source_refs == ()
+    assert clarify.audit == ()
+    _assert_deep_immutable(clarify)
+
+    with pytest.raises(AnswerContractError, match="untrusted clarification"):
+        AnswerContract(
+            decision=AnswerDecision.clarify,
+            reason=AnswerReason.missing_subject,
+            copy_inputs=ContractCopyInputs(untrusted_clarification=untrusted),
+            now=NOW,
+        )
+    with pytest.raises(AnswerContractError, match="untrusted clarification"):
+        make_grounded_contract(
+            copy_inputs=ContractCopyInputs(untrusted_clarification=untrusted)
+        )
+
+    social = AnswerContract(
+        decision=AnswerDecision.social,
+        reason=AnswerReason.greeting,
+        copy_inputs=ContractCopyInputs(
+            query_class=QueryCopyClass.social,
+            social_variant=SocialCopyVariant.greeting,
+            topic_suggestion_variant=1,
+            positive_topic_label="la costura",
+        ),
+        now=NOW,
+    )
+    assert social.copy_inputs.social_variant is SocialCopyVariant.greeting
+    sensitive = AnswerContract(
+        decision=AnswerDecision.sensitive,
+        reason=AnswerReason.sensitive_topic_requested,
+        sensitivity=SensitivityOutcome(requested_topic="la muerte"),
+        copy_inputs=ContractCopyInputs(
+            query_class=QueryCopyClass.sensitive,
+            sensitive_variant=SensitiveCopyVariant.requested_question,
+        ),
+        now=NOW,
+    )
+    assert sensitive.copy_inputs.sensitive_variant is (
+        SensitiveCopyVariant.requested_question
+    )
+    abstain = AnswerContract(
+        decision=AnswerDecision.abstain,
+        reason=AnswerReason.no_data,
+        copy_inputs=ContractCopyInputs(
+            query_class=QueryCopyClass.fact_topic,
+            abstain_variant=AbstainCopyVariant.follow_up_topic_no_data,
+            follow_up_topic=FollowUpTopic.childhood,
+        ),
+        now=NOW,
+    )
+    assert abstain.copy_inputs.abstain_variant is (
+        AbstainCopyVariant.follow_up_topic_no_data
+    )
+
+    with pytest.raises(AnswerContractError, match="social copy variants"):
+        make_grounded_contract(
+            copy_inputs=ContractCopyInputs(social_variant=SocialCopyVariant.greeting)
+        )
+    with pytest.raises(AnswerContractError, match="sensitive copy variants"):
+        make_grounded_contract(
+            copy_inputs=ContractCopyInputs(
+                sensitive_variant=SensitiveCopyVariant.generic_question
+            )
+        )
+    with pytest.raises(AnswerContractError, match="abstain copy variants"):
+        make_grounded_contract(
+            copy_inputs=ContractCopyInputs(abstain_variant=AbstainCopyVariant.no_data)
+        )
+    with pytest.raises(AnswerContractError, match="clarification copy"):
+        AnswerContract(
+            decision=AnswerDecision.abstain,
+            reason=AnswerReason.no_data,
+            copy_inputs=ContractCopyInputs(
+                clarification_variant=ClarificationCopyVariant.missing_subject
+            ),
+            now=NOW,
+        )
+    with pytest.raises(AnswerContractError, match="must be a string"):
+        PersonDisplay(CARMEN_ID, UntrustedCopyText("Carmen"))  # type: ignore[arg-type]
+    with pytest.raises(AnswerContractError, match="must be a string"):
+        make_fact_unit(claim_text=UntrustedCopyText("María"))  # type: ignore[arg-type]
+    with pytest.raises(AnswerContractError, match="must be a string"):
+        Provenance(label=UntrustedCopyText("fuente"))  # type: ignore[arg-type]
+    with pytest.raises(AnswerContractError, match="index from 0 to 2"):
+        ContractCopyInputs(topic_suggestion_variant=3)
+
+
+def test_provenance_dependencies_are_mandatory_and_categories_are_closed() -> None:
+    carmen = _subject(CARMEN_ID, "Carmen")
+    unit = make_relation_unit()
+    required = derive_dependencies(dialogue_subject=carmen, units=(unit,))
+    provenance_dependency = ContractDependency(
+        "source", SOURCE_ID, "provenance", category=DependencyCategory.provenance
+    )
+    assert provenance_dependency in required
+    assert provenance_dependency.categories == frozenset(
+        {DependencyCategory.provenance}
+    )
+    assert provenance_dependency.dependency_category is DependencyCategory.provenance
+
+    without_provenance = tuple(
+        dependency for dependency in required if dependency != provenance_dependency
+    )
+    with pytest.raises(AnswerContractError, match="complete required"):
+        AnswerContract(
+            decision=AnswerDecision.grounded,
+            reason=AnswerReason.grounded_relationship,
+            dialogue_subject=carmen,
+            units=(unit,),
+            dependencies=without_provenance,
+            now=NOW,
+        )
+
+    wrong_category = ContractDependency(
+        "source",
+        SOURCE_ID,
+        "provenance",
+        category=DependencyCategory.identification,
+    )
+    wrong_dependencies = tuple(
+        wrong_category if dependency.entity_type == "source" else dependency
+        for dependency in required
+    )
+    with pytest.raises(AnswerContractError, match="complete required"):
+        AnswerContract(
+            decision=AnswerDecision.grounded,
+            reason=AnswerReason.grounded_relationship,
+            dialogue_subject=carmen,
+            units=(unit,),
+            dependencies=wrong_dependencies,
+            now=NOW,
+        )
+
+    with pytest.raises(AnswerContractError, match="category must be one of"):
+        ContractDependency(
+            "source",
+            SOURCE_ID,
+            "provenance",
+            category="invented",  # type: ignore[arg-type]
+        )
+
+    with pytest.raises(AnswerContractError, match="same evidence entity"):
+        AnswerContract(
+            decision=AnswerDecision.grounded,
+            reason=AnswerReason.grounded_fact,
+            dialogue_subject=_subject(),
+            units=(make_fact_unit(), make_fact_unit()),
+            dependencies=derive_dependencies(
+                dialogue_subject=_subject(),
+                units=(make_fact_unit(), make_fact_unit()),
+            ),
+            now=NOW,
+        )
+
+    assert derive_dependencies(subject=carmen, units=(unit,)) == required
+    with pytest.raises(AnswerContractError, match="must not disagree"):
+        derive_dependencies(
+            dialogue_subject=carmen,
+            subject=_subject(CARMEN_ID, "Otra Carmen"),
+            units=(unit,),
+        )
+
+
+def test_duplicate_candidates_and_source_ref_subject_boundary_fail_closed() -> None:
+    candidates = (
+        ClarificationCandidate(SUBJECT_ID, "Elena García"),
+        ClarificationCandidate(SUBJECT_ID, "Elena López"),
+    )
+    with pytest.raises(AnswerContractError, match="must not repeat a person"):
+        AnswerContract(
+            decision=AnswerDecision.clarify,
+            reason=AnswerReason.ambiguous_person,
+            candidates=candidates,
+            dependencies=derive_dependencies(candidates=candidates),
+            now=NOW,
+        )
+
+    carmen = _subject(CARMEN_ID, "Carmen")
+    unit = make_relation_unit()
+    contract = AnswerContract(
+        decision=AnswerDecision.grounded,
+        reason=AnswerReason.grounded_relationship,
+        dialogue_subject=carmen,
+        units=(unit,),
+        dependencies=derive_dependencies(dialogue_subject=carmen, units=(unit,)),
+        now=NOW,
+    )
+    forged_sources = (
+        ContractSourceRef("person", MARIA_ID, "subject"),
+        ContractSourceRef("person", CARMEN_ID, "related"),
+    )
+    with pytest.raises(AnswerContractError, match="exactly match"):
+        contract.validate_source_refs(forged_sources)
+    with pytest.raises(AnswerContractError, match="exactly match"):
+        contract.validate_source_refs(
+            (*contract.source_refs, ContractSourceRef("person", MARIA_ID, "subject"))
+        )
+    with pytest.raises(AnswerContractError, match="exactly match"):
+        contract.validate_source_refs(contract.source_refs[:-1])
+
+
 # --- Compatibility ----------------------------------------------------------
 
 
@@ -1301,9 +1981,9 @@ def test_response_source_ref_and_public_context_response_compatibility() -> None
     assert response.text == "texto"
     assert response.sources == compatible_sources
     assert context.intent is Intent.general_chat
-    assert [
-        field.name for field in dataclasses.fields(ContractSourceRef)
-    ] == [field.name for field in dataclasses.fields(ResponseSourceRef)]
+    assert [field.name for field in dataclasses.fields(ContractSourceRef)] == [
+        field.name for field in dataclasses.fields(ResponseSourceRef)
+    ]
     assert contract.validate_source_refs(compatible_sources) == contract.source_refs
     # The public response/context shapes were not replaced by the contract type.
     assert isinstance(response.sources[0], ResponseSourceRef)
