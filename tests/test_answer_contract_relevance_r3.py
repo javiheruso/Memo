@@ -7,6 +7,7 @@ No database, service, ``.env``, model or provider is accessed. Run with
 from __future__ import annotations
 
 import uuid
+from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
@@ -187,6 +188,7 @@ def test_fact_topic_match_and_explicit_mismatch() -> None:
     request = RelevanceRequest(
         intent=Intent.fact_query,
         fact_topic=FactTopic.food,
+        dialogue_subject_id=SUBJECT,
         claim_subject_id=SUBJECT,
     )
     assert classify_fact_relevance(_fact(fact_type="comida_favorita"), request) is (
@@ -214,6 +216,7 @@ def test_general_fact_topic_is_indeterminate_despite_broad_matcher() -> None:
     request = RelevanceRequest(
         intent=Intent.fact_query,
         fact_topic=FactTopic.general,
+        dialogue_subject_id=SUBJECT,
         claim_subject_id=SUBJECT,
     )
     assert classify_fact_relevance(_fact(), request) is RelevanceState.indeterminate
@@ -221,6 +224,7 @@ def test_general_fact_topic_is_indeterminate_despite_broad_matcher() -> None:
         intent=Intent.fact_query,
         fact_topic=FactTopic.general,
         fact_types=("comida_favorita",),
+        dialogue_subject_id=SUBJECT,
         claim_subject_id=SUBJECT,
     )
     assert classify_fact_relevance(_fact(), with_plan_types) is (
@@ -309,7 +313,12 @@ def test_related_fact_typed_plan_owner_and_exact_type() -> None:
     plan = parse_relational_plan("¿Dónde vive la hija de Carmen?")
     assert plan is not None
     assert plan.pattern.value == "related_fact"
-    request = RelevanceRequest.from_plan(plan, claim_subject_id=TARGET)
+    request = replace(
+        RelevanceRequest.from_plan(
+            plan, claim_subject_id=TARGET, anchor_person_id=SUBJECT
+        ),
+        dialogue_subject_id=TARGET,
+    )
 
     resident = _fact(subject_person_id=TARGET, fact_type="residencia")
     assert classify_fact_relevance(resident, request) is RelevanceState.relevant
@@ -330,6 +339,7 @@ def test_b4_2_cross_person_fact_misattribution_is_irrelevant() -> None:
     request = RelevanceRequest(
         intent=Intent.fact_query,
         fact_topic=FactTopic.place,
+        dialogue_subject_id=antonio,
         claim_subject_id=antonio,
     )
     carmen_move = _fact(
@@ -351,26 +361,34 @@ def test_relationship_typed_orientation_and_wrong_endpoint() -> None:
     assert plan is not None
     # Carmen is the anchor; the relation item is oriented from the target
     # ("hija de Carmen" -> target is child_of anchor).
-    request = RelevanceRequest.from_plan(plan, claim_subject_id=TARGET)
-    target_relative = _relationship(
-        person_a_id=SUBJECT,
-        person_b_id=TARGET,
-        stored=RelationshipType.parent_of,
-        oriented_from=TARGET,
-        oriented_to=SUBJECT,
-        oriented_type=RelationshipType.child_of,
+    request = RelevanceRequest.from_plan(
+        plan, claim_subject_id=TARGET, anchor_person_id=SUBJECT
+    )
+    target_relative = replace(
+        _relationship(
+            person_a_id=SUBJECT,
+            person_b_id=TARGET,
+            stored=RelationshipType.parent_of,
+            oriented_from=TARGET,
+            oriented_to=SUBJECT,
+            oriented_type=RelationshipType.child_of,
+        ),
+        related_person_id=TARGET,
     )
     assert classify_relationship_relevance(target_relative, request) is (
         RelevanceState.relevant
     )
 
-    wrong_orientation = _relationship(
-        person_a_id=TARGET,
-        person_b_id=SUBJECT,
-        stored=RelationshipType.parent_of,
-        oriented_from=TARGET,
-        oriented_to=SUBJECT,
-        oriented_type=RelationshipType.parent_of,
+    wrong_orientation = replace(
+        _relationship(
+            person_a_id=TARGET,
+            person_b_id=SUBJECT,
+            stored=RelationshipType.parent_of,
+            oriented_from=TARGET,
+            oriented_to=SUBJECT,
+            oriented_type=RelationshipType.parent_of,
+        ),
+        related_person_id=TARGET,
     )
     assert classify_relationship_relevance(wrong_orientation, request) is (
         RelevanceState.irrelevant
@@ -378,8 +396,10 @@ def test_relationship_typed_orientation_and_wrong_endpoint() -> None:
 
     wrong_owner = RelevanceRequest(
         relational_pattern="relation_person",
+        dialogue_subject_id=SUBJECT,
+        anchor_person_id=SUBJECT,
         relationship_types=("child_of",),
-        claim_subject_id=SUBJECT,
+        claim_subject_id=OTHER,
     )
     assert classify_relationship_relevance(target_relative, wrong_owner) is (
         RelevanceState.irrelevant
@@ -421,6 +441,7 @@ def test_memory_activity_exact_match_relevant_and_limits_indeterminate() -> None
         relational_pattern="memory_participant_activity",
         activity="pescar los sábados",
         claim_subject_id=SUBJECT,
+        allowed_roles=("friend",),
     )
     assert classify_memory_relevance(partial, partial_request) is (
         RelevanceState.indeterminate
@@ -452,6 +473,7 @@ def test_memory_activity_exact_match_relevant_and_limits_indeterminate() -> None
                 relational_pattern="memory_participant_activity",
                 activity="pescar",
                 claim_subject_id=SUBJECT,
+                allowed_roles=("friend",),
                 semantic_only=True,
             ),
         )
@@ -474,6 +496,7 @@ def test_memory_activity_exact_match_relevant_and_limits_indeterminate() -> None
                 relational_pattern="memory_participant_activity",
                 activity="pescar",
                 claim_subject_id=OTHER,
+                allowed_roles=("friend",),
             ),
         )
         is RelevanceState.irrelevant
@@ -546,6 +569,7 @@ def test_b4_2_controlled_relevance_defects() -> None:
         relational_pattern="memory_participant_activity",
         activity="pescar",
         claim_subject_id=SUBJECT,
+        allowed_roles=("friend",),
     )
     fishing = _memory()
     dancing = _memory(
@@ -568,6 +592,7 @@ def test_b4_2_controlled_relevance_defects() -> None:
         relational_pattern="memory_participant_activity",
         activity="crucero",
         claim_subject_id=SUBJECT,
+        allowed_roles=("friend",),
     )
     for candidate in (fishing, dancing):
         assert classify_memory_relevance(candidate, cruise_request) is (
@@ -577,6 +602,7 @@ def test_b4_2_controlled_relevance_defects() -> None:
     food_request = RelevanceRequest(
         intent=Intent.fact_query,
         fact_topic=FactTopic.food,
+        dialogue_subject_id=SUBJECT,
         claim_subject_id=SUBJECT,
     )
     hobby_fact = _fact(fact_type="hobby", text="pescar")
@@ -598,6 +624,7 @@ def test_r3_2a_fact_continuation_check_controls_relevance() -> None:
         intent=Intent.fact_query,
         fact_topic=FactTopic.general,
         request_class=RequestClass.accepted_offer_fact,
+        dialogue_subject_id=SUBJECT,
         claim_subject_id=SUBJECT,
         cited_source_ids=(fact_a.entity_id, fact_b.entity_id),
         revalidated_source_ids=(fact_a.entity_id, fact_b.entity_id),
@@ -619,6 +646,7 @@ def test_r3_2a_fact_continuation_check_controls_relevance() -> None:
             intent=Intent.fact_query,
             fact_topic=FactTopic.general,
             request_class=RequestClass.accepted_offer_fact,
+            dialogue_subject_id=SUBJECT,
             claim_subject_id=SUBJECT,
             fact_continuation_check=invalid,
         )
@@ -665,6 +693,7 @@ def test_classifier_dispatch_is_deterministic_and_closed() -> None:
     request = RelevanceRequest(
         intent=Intent.fact_query,
         fact_topic=FactTopic.food,
+        dialogue_subject_id=SUBJECT,
         claim_subject_id=SUBJECT,
     )
     items = [
