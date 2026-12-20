@@ -1029,6 +1029,208 @@ class RelevanceAudit:
 
 
 @dataclass(frozen=True, slots=True)
+class RelatedFactIdentificationPlan:
+    """Exact typed relationship plan identifying one nonverbal relation hop.
+
+    Only the ``related_fact`` shape is representable: one target person reached
+    from one distinct anchor person through an exact allowlist of oriented
+    relationship types. ``other`` is never an identifying relationship type.
+    """
+
+    anchor_person_id: uuid.UUID
+    target_person_id: uuid.UUID
+    relationship_types: tuple[RelationshipType, ...]
+
+    def __post_init__(self) -> None:
+        _require_uuid(self.anchor_person_id, "anchor_person_id")
+        _require_uuid(self.target_person_id, "target_person_id")
+        if self.anchor_person_id == self.target_person_id:
+            raise AnswerContractError(
+                "related_fact identification plan requires distinct anchor and target"
+            )
+        raw_types = _coerce_tuple(self.relationship_types, "relationship_types")
+        if not raw_types:
+            raise AnswerContractError(
+                "related_fact identification plan requires relationship types"
+            )
+        normalized: list[RelationshipType] = []
+        seen: set[RelationshipType] = set()
+        for value in raw_types:
+            relationship_type = _coerce_enum(
+                RelationshipType, value, "relationship_types"
+            )
+            if relationship_type is RelationshipType.other:
+                raise AnswerContractError(
+                    "related_fact identification plan cannot use relationship type other"
+                )
+            if relationship_type in seen:
+                raise AnswerContractError(
+                    "related_fact plan relationship_types must not repeat a type"
+                )
+            seen.add(relationship_type)
+            normalized.append(relationship_type)
+        object.__setattr__(self, "relationship_types", tuple(normalized))
+
+
+@dataclass(frozen=True, slots=True)
+class RelationalIdentificationDependency:
+    """Nonverbal relationship hop supporting already-selected related-fact units.
+
+    This is deliberately not an ``EvidenceUnit``: it has no claim text, display,
+    factual payload or renderer/LLM content and is never added to
+    ``AnswerContract.units``. It exists only to preserve the identifying
+    relationship hop, its original-record ownership/orientation, confidence,
+    sensitivity, provenance source and exact plan linkage as a supporting
+    dependency and truthful source for one or more selected related-fact units.
+    """
+
+    entity_id: uuid.UUID
+    ownership: RelationshipOwnership
+    status: RelationshipStatus
+    epistemic: EpistemicKind
+    provenance: Provenance
+    sensitivity: UnitSensitivity
+    plan: RelatedFactIdentificationPlan
+    dependent_unit_ids: tuple[uuid.UUID, ...]
+    authorized: bool
+    relevance: RelevanceState
+
+    def __post_init__(self) -> None:
+        _require_uuid(self.entity_id, "entity_id")
+        if not isinstance(self.ownership, RelationshipOwnership):
+            raise AnswerContractError(
+                "identification dependency requires RelationshipOwnership"
+            )
+        if not isinstance(self.plan, RelatedFactIdentificationPlan):
+            raise AnswerContractError(
+                "identification dependency requires a RelatedFactIdentificationPlan"
+            )
+
+        status = _coerce_enum(RelationshipStatus, self.status, "status")
+        from app.policies.trust import (
+            epistemic_kind_for_relationship,
+            is_answerable_relationship_status,
+        )
+
+        if not is_answerable_relationship_status(status):
+            raise AnswerContractError(
+                "pending and rejected relationships cannot identify a fact"
+            )
+        object.__setattr__(self, "status", status)
+
+        epistemic = _coerce_enum(EpistemicKind, self.epistemic, "epistemic")
+        object.__setattr__(self, "epistemic", epistemic)
+        if epistemic not in (
+            EpistemicKind.verified_fact,
+            EpistemicKind.probable_fact,
+        ):
+            raise AnswerContractError(
+                "identification dependency keeps verified/probable epistemology"
+            )
+        expected_epistemic = epistemic_kind_for_relationship(status)
+        if epistemic is not expected_epistemic:
+            if (
+                expected_epistemic is EpistemicKind.probable_fact
+                and epistemic is EpistemicKind.verified_fact
+            ):
+                raise AnswerContractError(
+                    "a probable relationship cannot be upgraded to verified_fact"
+                )
+            raise AnswerContractError(
+                "identification dependency status and epistemic confidence must agree"
+            )
+
+        orientation = self.ownership
+        if orientation.relationship_type is RelationshipType.other or (
+            orientation.oriented_relationship_type is RelationshipType.other
+        ):
+            raise AnswerContractError(
+                "relationship type other cannot identify a related-fact dependency"
+            )
+        if self.plan.target_person_id != orientation.oriented_from_person_id:
+            raise AnswerContractError(
+                "identification plan target must match the oriented-from endpoint"
+            )
+        if self.plan.anchor_person_id != orientation.oriented_to_person_id:
+            raise AnswerContractError(
+                "identification plan anchor must match the oriented-to endpoint"
+            )
+        if {orientation.person_a_id, orientation.person_b_id} != {
+            self.plan.anchor_person_id,
+            self.plan.target_person_id,
+        }:
+            raise AnswerContractError(
+                "identification plan endpoints must match original-record endpoints"
+            )
+        if orientation.oriented_relationship_type not in self.plan.relationship_types:
+            raise AnswerContractError(
+                "relationship type must match the identifying related-fact plan"
+            )
+
+        if not isinstance(self.provenance, Provenance):
+            raise AnswerContractError("provenance must be a Provenance value")
+        if self.provenance.source_id is None:
+            raise AnswerContractError(
+                "identification dependency requires stored provenance source_id"
+            )
+
+        sensitivity = self.sensitivity
+        if not isinstance(sensitivity, UnitSensitivity):
+            raise AnswerContractError("sensitivity must be a UnitSensitivity value")
+        if not sensitivity.admitted:
+            raise AnswerContractError(
+                "identification dependency must be sensitivity-admitted"
+            )
+        if sensitivity.level is SensitivityLevel.high:
+            raise AnswerContractError(
+                "high-sensitivity relationships cannot identify a related-fact dependency"
+            )
+
+        raw_ids = _coerce_tuple(self.dependent_unit_ids, "dependent_unit_ids")
+        if not raw_ids:
+            raise AnswerContractError(
+                "identification dependency requires at least one dependent unit"
+            )
+        dependent_ids: list[uuid.UUID] = []
+        seen_ids: set[uuid.UUID] = set()
+        for value in raw_ids:
+            _require_uuid(value, "dependent_unit_ids entry")
+            if value in seen_ids:
+                raise AnswerContractError("dependent_unit_ids must not repeat a unit")
+            seen_ids.add(value)
+            dependent_ids.append(value)
+        if self.entity_id in seen_ids:
+            raise AnswerContractError(
+                "identification dependency cannot be a claimable dependent unit"
+            )
+        object.__setattr__(self, "dependent_unit_ids", tuple(dependent_ids))
+
+        _require_bool(self.authorized, "authorized")
+        if not self.authorized:
+            raise AnswerContractError(
+                "unauthorized identification dependencies cannot enter a contract"
+            )
+        relevance = _coerce_enum(RelevanceState, self.relevance, "relevance")
+        object.__setattr__(self, "relevance", relevance)
+        if relevance is not RelevanceState.relevant:
+            raise AnswerContractError(
+                "only relevant identification dependencies may enter a contract"
+            )
+
+    @property
+    def is_claimable(self) -> bool:
+        return False
+
+    @property
+    def verbalizable(self) -> bool:
+        return False
+
+    @property
+    def source_usage_type(self) -> str:
+        return self.epistemic.value
+
+
+@dataclass(frozen=True, slots=True)
 class EvidenceUnit:
     """One validated, claimable evidence item for a grounded contract.
 
@@ -1397,6 +1599,7 @@ def derive_dependencies(
     units: Sequence[EvidenceUnit] = (),
     candidates: Sequence[ClarificationCandidate] = (),
     subject: PersonDisplay | None = None,
+    identification_dependencies: Sequence[RelationalIdentificationDependency] = (),
 ) -> tuple[ContractDependency, ...]:
     """Derive required dependencies from dialogue subject, units and candidates.
 
@@ -1406,6 +1609,12 @@ def derive_dependencies(
     ``related`` (or ``candidate`` for clarification candidates). A stored
     provenance ``source_id`` always contributes a mandatory provenance
     dependency.
+
+    R3.1b adds only nonverbal relational identification dependencies: each one
+    contributes its oriented endpoints, the relationship entity as an
+    ``identification`` dependency with epistemic usage, and its mandatory
+    stored provenance source. The relationship is never added as a claimable
+    unit and must link exactly one or more selected fact units.
     """
     if subject is not None:
         if dialogue_subject is not None and subject != dialogue_subject:
@@ -1447,13 +1656,93 @@ def derive_dependencies(
                 category=DependencyCategory.continuity_revocation,
             )
         )
-    for unit in _coerce_tuple(units, "units"):
+    unit_items = _coerce_tuple(units, "units")
+    fact_unit_ids: set[uuid.UUID] = set()
+    unit_entity_ids: set[uuid.UUID] = set()
+    for unit in unit_items:
         if not isinstance(unit, EvidenceUnit):
             raise AnswerContractError("units must contain EvidenceUnit values")
+        unit_entity_ids.add(unit.entity_id)
+        if unit.kind is EvidenceKind.fact:
+            fact_unit_ids.add(unit.entity_id)
         for dependency in unit.required_dependencies(
             dialogue_subject_id=dialogue_subject_id
         ):
             add(dependency)
+
+    raw_identification = _coerce_tuple(
+        identification_dependencies, "identification_dependencies"
+    )
+    seen_identification_entities: set[uuid.UUID] = set()
+    seen_dependent_units: set[uuid.UUID] = set()
+    for dependency in raw_identification:
+        if not isinstance(dependency, RelationalIdentificationDependency):
+            raise AnswerContractError(
+                "identification_dependencies must contain "
+                "RelationalIdentificationDependency values"
+            )
+        if dependency.entity_id in seen_identification_entities:
+            raise AnswerContractError(
+                "identification_dependencies must not repeat a relationship"
+            )
+        seen_identification_entities.add(dependency.entity_id)
+        if dependency.entity_id in unit_entity_ids:
+            raise AnswerContractError(
+                "identification dependency must not be a claimable evidence unit"
+            )
+        if dialogue_subject_id is None:
+            raise AnswerContractError(
+                "identification dependencies require a verified dialogue subject"
+            )
+        if dependency.plan.target_person_id != dialogue_subject_id:
+            raise AnswerContractError(
+                "identification plan target must match the dialogue subject"
+            )
+        for unit_id in dependency.dependent_unit_ids:
+            if unit_id in seen_dependent_units:
+                raise AnswerContractError(
+                    "a fact unit cannot link to multiple identification dependencies"
+                )
+            seen_dependent_units.add(unit_id)
+            if unit_id not in fact_unit_ids:
+                raise AnswerContractError(
+                    "identification dependency must link to a selected fact unit"
+                )
+
+        for person_id in (
+            dependency.ownership.oriented_from_person_id,
+            dependency.ownership.oriented_to_person_id,
+        ):
+            if person_id == dialogue_subject_id:
+                usage = "subject"
+                category = DependencyCategory.continuity_revocation
+            else:
+                usage = "related"
+                category = DependencyCategory.identification
+            add(
+                ContractDependency(
+                    entity_type="person",
+                    entity_id=person_id,
+                    usage_type=usage,
+                    category=category,
+                )
+            )
+        add(
+            ContractDependency(
+                entity_type="relationship",
+                entity_id=dependency.entity_id,
+                usage_type=dependency.epistemic.value,
+                category=DependencyCategory.identification,
+            )
+        )
+        add(
+            ContractDependency(
+                entity_type="source",
+                entity_id=dependency.provenance.source_id,  # type: ignore[arg-type]
+                usage_type="provenance",
+                category=DependencyCategory.provenance,
+            )
+        )
     return _validate_dependency_sequence(tuple(ordered), "dependencies")
 
 
@@ -1630,6 +1919,7 @@ class AnswerContract:
     expression_allowed: tuple[ExpressionMode, ...] = _DEFAULT_EXPRESSION_MODES
     now: datetime = field(default_factory=lambda: datetime.now(UTC))
     audit: tuple[RelevanceAudit, ...] = ()
+    identification_dependencies: tuple[RelationalIdentificationDependency, ...] = ()
     source_refs: tuple[ContractSourceRef, ...] = field(init=False)
 
     def __post_init__(self) -> None:
@@ -1650,6 +1940,15 @@ class AnswerContract:
             self.expression_allowed, "expression_allowed"
         )
         audit = _coerce_tuple(self.audit, "audit")
+        identification_dependencies = _coerce_tuple(
+            self.identification_dependencies, "identification_dependencies"
+        )
+        for dependency in identification_dependencies:
+            if not isinstance(dependency, RelationalIdentificationDependency):
+                raise AnswerContractError(
+                    "identification_dependencies must contain "
+                    "RelationalIdentificationDependency values"
+                )
 
         for unit in units:
             if not isinstance(unit, EvidenceUnit):
@@ -1731,6 +2030,12 @@ class AnswerContract:
             units=units,
             candidates=candidates,
             dependencies=dependencies,
+            identification_dependencies=identification_dependencies,
+        )
+        self._validate_identification_dependencies(
+            dialogue_subject=self.dialogue_subject,
+            units=units,
+            identification_dependencies=identification_dependencies,
         )
         self._validate_dialogue_subject_dependency_roles(
             dependencies, self.dialogue_subject
@@ -1751,6 +2056,9 @@ class AnswerContract:
         object.__setattr__(self, "expression_allowed", tuple(normalized_modes))
         object.__setattr__(self, "audit", audit)
         object.__setattr__(
+            self, "identification_dependencies", identification_dependencies
+        )
+        object.__setattr__(
             self,
             "source_refs",
             self._derive_source_refs(
@@ -1760,6 +2068,7 @@ class AnswerContract:
                 units=units,
                 candidates=candidates,
                 dependencies=dependencies,
+                identification_dependencies=identification_dependencies,
             ),
         )
 
@@ -1844,6 +2153,102 @@ class AnswerContract:
                 "clarification copy variants require the clarify decision"
             )
 
+    @staticmethod
+    def _validate_identification_dependencies(
+        *,
+        dialogue_subject: PersonDisplay | None,
+        units: tuple[EvidenceUnit, ...],
+        identification_dependencies: tuple[RelationalIdentificationDependency, ...],
+    ) -> None:
+        if not identification_dependencies:
+            return
+        if dialogue_subject is None:
+            raise AnswerContractError(
+                "identification dependencies require a verified dialogue subject"
+            )
+        subject_id = dialogue_subject.person_id
+        unit_ids = [unit.entity_id for unit in units]
+        seen_entities: set[uuid.UUID] = set()
+        seen_linked_units: set[uuid.UUID] = set()
+        for dependency in identification_dependencies:
+            if dependency.entity_id in seen_entities:
+                raise AnswerContractError(
+                    "identification dependencies must not repeat a relationship"
+                )
+            seen_entities.add(dependency.entity_id)
+            if dependency.entity_id in unit_ids:
+                raise AnswerContractError(
+                    "identification dependency must not be a claimable evidence unit"
+                )
+            if dependency.plan.target_person_id != subject_id:
+                raise AnswerContractError(
+                    "identification plan target must match the dialogue subject"
+                )
+            if dependency.plan.target_person_id != (
+                dependency.ownership.oriented_from_person_id
+            ):
+                raise AnswerContractError(
+                    "identification plan target must match the oriented-from endpoint"
+                )
+            for unit_id in dependency.dependent_unit_ids:
+                if unit_id in seen_linked_units:
+                    raise AnswerContractError(
+                        "a fact unit cannot link to multiple identification "
+                        "dependencies"
+                    )
+                seen_linked_units.add(unit_id)
+                matching = [unit for unit in units if unit.entity_id == unit_id]
+                if len(matching) != 1:
+                    raise AnswerContractError(
+                        "identification dependency must link exactly one selected unit"
+                    )
+                unit = matching[0]
+                if unit.kind is not EvidenceKind.fact:
+                    raise AnswerContractError(
+                        "identification dependency is limited to related-fact "
+                        "verbal units"
+                    )
+                if unit.claim_subject_id != subject_id:
+                    raise AnswerContractError(
+                        "dependent fact claim subject must preserve the dialogue subject"
+                    )
+                if (
+                    not isinstance(unit.ownership, FactOwnership)
+                    or unit.ownership.subject_person_id != subject_id
+                ):
+                    raise AnswerContractError(
+                        "dependent fact must preserve original-record subject ownership"
+                    )
+                effective = (
+                    EpistemicKind.probable_fact
+                    if dependency.epistemic is EpistemicKind.probable_fact
+                    else unit.epistemic
+                )
+                if effective is not unit.epistemic:
+                    raise AnswerContractError(
+                        "probable relationship must reduce dependent fact epistemic "
+                        "confidence to probable_fact; it cannot be upgraded or "
+                        "left verified"
+                    )
+
+    def effective_epistemic_for_unit(self, entity_id: uuid.UUID) -> EpistemicKind:
+        """Return the effective epistemic confidence for a selected unit.
+
+        A probable identification dependency deterministically reduces a
+        dependent related-fact unit to ``probable_fact``; a verified dependency
+        never upgrades a probable fact.
+        """
+        matching = [unit for unit in self.units if unit.entity_id == entity_id]
+        if len(matching) != 1:
+            raise AnswerContractError("unit is not part of this contract")
+        unit = matching[0]
+        for dependency in self.identification_dependencies:
+            if entity_id in dependency.dependent_unit_ids:
+                if dependency.epistemic is EpistemicKind.probable_fact:
+                    return EpistemicKind.probable_fact
+                return unit.epistemic
+        return unit.epistemic
+
     def _validate_sensitivity_state(self) -> None:
         sensitivity = self.sensitivity
         has_sensitive_state = (
@@ -1879,6 +2284,7 @@ class AnswerContract:
         units: tuple[EvidenceUnit, ...],
         candidates: tuple[ClarificationCandidate, ...],
         dependencies: tuple[ContractDependency, ...],
+        identification_dependencies: tuple[RelationalIdentificationDependency, ...],
     ) -> None:
         if decision is AnswerDecision.grounded:
             if candidates:
@@ -1886,13 +2292,23 @@ class AnswerContract:
                     "grounded contracts cannot carry clarification candidates"
                 )
             if reason is AnswerReason.grounded_clock:
-                if units or dialogue_subject is not None or dependencies:
+                if (
+                    units
+                    or dialogue_subject is not None
+                    or dependencies
+                    or identification_dependencies
+                ):
                     raise AnswerContractError(
                         "clock-grounded answers carry no personal evidence, "
                         "subject or dependencies"
                     )
                 return
             if dialogue_subject is None:
+                if identification_dependencies:
+                    raise AnswerContractError(
+                        "identification dependencies require a verified dialogue "
+                        "subject"
+                    )
                 if reason is AnswerReason.grounded_person:
                     raise AnswerContractError(
                         "grounded personal answers require a verified dialogue subject"
@@ -1914,8 +2330,16 @@ class AnswerContract:
                     )
                 for unit in units:
                     self._validate_unit_subject_scope(unit, dialogue_subject)
+            if identification_dependencies and reason is not (
+                AnswerReason.grounded_fact
+            ):
+                raise AnswerContractError(
+                    "identification dependencies require a grounded_fact contract"
+                )
             required = derive_dependencies(
-                dialogue_subject=dialogue_subject, units=units
+                dialogue_subject=dialogue_subject,
+                units=units,
+                identification_dependencies=identification_dependencies,
             )
             if not _dependency_matches(dependencies, required):
                 raise AnswerContractError(
@@ -1923,6 +2347,12 @@ class AnswerContract:
                     "subject, unit, ownership and provenance closure"
                 )
             return
+
+        if identification_dependencies:
+            raise AnswerContractError(
+                "only grounded related-fact contracts may carry identification "
+                "dependencies"
+            )
 
         if decision is AnswerDecision.abstain:
             if units or candidates:
@@ -2160,6 +2590,9 @@ class AnswerContract:
         units: tuple[EvidenceUnit, ...],
         candidates: tuple[ClarificationCandidate, ...],
         dependencies: tuple[ContractDependency, ...],
+        identification_dependencies: tuple[
+            RelationalIdentificationDependency, ...
+        ] = (),
     ) -> tuple[ContractSourceRef, ...]:
         if decision in (AnswerDecision.social, AnswerDecision.sensitive):
             return ()
@@ -2167,7 +2600,10 @@ class AnswerContract:
             if reason is AnswerReason.grounded_clock:
                 return ()
             required = derive_dependencies(
-                dialogue_subject=dialogue_subject, units=units, candidates=()
+                dialogue_subject=dialogue_subject,
+                units=units,
+                candidates=(),
+                identification_dependencies=identification_dependencies,
             )
             return tuple(
                 ContractSourceRef(
@@ -2302,6 +2738,8 @@ __all__ = [
     "PersonDisplay",
     "Provenance",
     "QueryCopyClass",
+    "RelatedFactIdentificationPlan",
+    "RelationalIdentificationDependency",
     "RelationshipDisplay",
     "RelationshipLabelCode",
     "RelationshipOwnership",
