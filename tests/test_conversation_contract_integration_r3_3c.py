@@ -457,16 +457,23 @@ async def test_social_sensitive_clarify_and_abstain_decisions_via_service(
     assert not_found.sources == []
     assert not_found.gap is not None and not_found.gap_created is True
 
-    # Generic semantic memory recall abstains as indeterminate, no sources.
+    # Validated semantic memory recall recovers the single relevant record.
     semantic = await service.handle_user_message(
         "¿Te acuerdas de cuando bailaban en el salón del pueblo?"
     )
     _, _, semantic_contract = calls[-1]
     assert semantic.intent is Intent.memory_query
-    assert semantic_contract.decision is AnswerDecision.abstain
-    assert semantic_contract.reason is AnswerReason.indeterminate_relevance
-    assert semantic.sources == []
-    assert "bailaban" not in semantic.answer
+    assert semantic_contract.decision is AnswerDecision.grounded
+    assert semantic_contract.reason is AnswerReason.grounded_memory
+    assert semantic.answer == (
+        "No sé si te refieres a esto, pero tengo guardado este recuerdo: "
+        "'Carmen y Antonio bailaban juntos en el salón del pueblo los sábados.'"
+    )
+    assert [source.entity_type for source in semantic.sources] == [
+        "person",
+        "memory",
+        "source",
+    ]
 
     assert responder.calls == 0
 

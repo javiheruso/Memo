@@ -5,6 +5,7 @@ from dataclasses import dataclass, replace
 
 from app.domain.enums import Intent, MediaType
 from app.retrieval.fact_topics import FactTopic, classify_fact_question
+from app.retrieval.memory_recall import parse_memory_recall_metadata
 from app.retrieval.query_descriptor import (
     APPROVED_EVENT_TEMPORAL_SCOPE,
     APPROVED_OVERVIEW_MEDIA_SCOPE,
@@ -12,6 +13,7 @@ from app.retrieval.query_descriptor import (
     MediaRequestParseResult,
     MediaRequestStatus,
     MediaScope,
+    MemoryRecallQueryDescriptor,
     PersonQueryMode,
     RequestClass,
     SubjectOrigin,
@@ -773,6 +775,7 @@ class RouteResult:
     fact_continuation_check: FactContinuationCheck | None = None
     temporal_scope: TemporalScope | None = None
     media_scope: MediaScope | None = None
+    memory_recall_descriptor: MemoryRecallQueryDescriptor | None = None
     semantic_only: bool = False
 
     def __post_init__(self) -> None:
@@ -843,6 +846,12 @@ class RouteResult:
             self.media_scope, MediaScope
         ):
             raise TypeError("media_scope must be MediaScope")
+        if self.memory_recall_descriptor is not None and not isinstance(
+            self.memory_recall_descriptor, MemoryRecallQueryDescriptor
+        ):
+            raise TypeError(
+                "memory_recall_descriptor must be a MemoryRecallQueryDescriptor"
+            )
         if not isinstance(self.semantic_only, bool):
             raise TypeError("semantic_only must be a boolean")
 
@@ -961,6 +970,7 @@ class IntentRouter:
             return RouteResult(
                 intent=Intent.memory_query,
                 request_class=RequestClass.memory_recall,
+                memory_recall_descriptor=parse_memory_recall_metadata(normalized),
                 semantic_only=True,
             )
 
@@ -970,6 +980,7 @@ class IntentRouter:
             return RouteResult(
                 intent=Intent.memory_query,
                 request_class=RequestClass.memory_recall,
+                memory_recall_descriptor=parse_memory_recall_metadata(normalized),
                 semantic_only=True,
             )
 

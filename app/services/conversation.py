@@ -140,10 +140,16 @@ from app.retrieval.interpreter_verifier import (
     InterpreterVerifier,
     VerifiedInterpreterRoute,
 )
+from app.retrieval.memory_recall import (
+    analyze_memory_recall_request,
+    build_memory_recall_query_descriptor,
+)
 from app.retrieval.query_descriptor import (
     APPROVED_OVERVIEW_MEDIA_SCOPE,
     FactContinuationCheck,
     FactContinuationStatus,
+    MemoryRecallAmbiguityReason,
+    MemoryRecallQueryDescriptor,
     PersonQueryMode,
     RequestClass,
     SubjectOrigin,
@@ -575,6 +581,11 @@ def _apply_route_descriptor(
         fact_continuation_check=check,
         temporal_scope=route.temporal_scope or context.temporal_scope,
         media_scope=route.media_scope or context.media_scope,
+        memory_recall_descriptor=(
+            route.memory_recall_descriptor
+            if route.memory_recall_descriptor is not None
+            else context.memory_recall_descriptor
+        ),
         semantic_only=route.semantic_only or context.semantic_only,
     )
 
@@ -1538,6 +1549,9 @@ class ConversationService:
                     route.relationship_role, window, capture=capture
                 )
             elif route.intent == Intent.memory_query:
+                descriptor = await self._resolve_memory_recall_descriptor(text, capture)
+                if descriptor is not None:
+                    route = replace(route, memory_recall_descriptor=descriptor)
                 semantic = await self._search_semantic_memories(text)
                 if capture is not None:
                     for hit in semantic.hits:
@@ -3052,6 +3066,7 @@ class ConversationService:
             ) = _social_contract_hints(message=message, history=history, style=style)
 
         abstain_reason: AnswerReason | None = None
+        recall_descriptor = context.memory_recall_descriptor
         if (
             context.intent is Intent.memory_query
             and context.request_class is RequestClass.memory_recall
@@ -3060,6 +3075,11 @@ class ConversationService:
             and context.resolution is not ResolutionKind.ambiguous
             and not context.candidates
             and not identity_conflict
+            and (
+                recall_descriptor is None
+                or not isinstance(recall_descriptor, MemoryRecallQueryDescriptor)
+                or not recall_descriptor.is_usable
+            )
         ):
             abstain_reason = AnswerReason.indeterminate_relevance
 
@@ -3272,6 +3292,63 @@ class ConversationService:
             resolution,
             intent=intent,
             retrieval_origin=retrieval_origin,
+        )
+
+    async def _resolve_memory_recall_descriptor(
+        self,
+        text: str,
+        capture: _ContractEvidenceCapture | None,
+    ) -> MemoryRecallQueryDescriptor | None:
+        """Derive one immutable recall descriptor with resolved participants."""
+        if self._admission is None:
+            return None
+        analysis = analyze_memory_recall_request(text)
+        if analysis.negated or analysis.unsupported_reason is not None:
+            return build_memory_recall_query_descriptor(analysis)
+        resolved_ids: list[uuid.UUID] = []
+        resolved_indices: list[int] = []
+        failure: MemoryRecallAmbiguityReason | None = None
+        resolution_cache: dict[
+            str, tuple[Resolution, Resolution, tuple[object, ...]]
+        ] = {}
+        for index, mention in enumerate(analysis.participant_mentions):
+            cache_key = mention.term.casefold()
+            cached = resolution_cache.get(cache_key)
+            if cached is None:
+                resolution, records = await self._resolver.resolve_with_records(
+                    mention.term
+                )
+                admitted = self._admission.admit_resolution(resolution)
+                resolution_cache[cache_key] = (resolution, admitted, records)
+            else:
+                resolution, admitted, records = cached
+            if admitted.kind is ResolutionKind.resolved and admitted.person is not None:
+                person_id = admitted.person.id
+                if capture is not None:
+                    for record in records:
+                        if getattr(record, "id", None) == person_id:
+                            capture.add_person(record)
+                if person_id not in resolved_ids:
+                    resolved_ids.append(person_id)
+                resolved_indices.append(index)
+                continue
+            if (
+                resolution.kind is ResolutionKind.resolved
+                and admitted.kind is not ResolutionKind.resolved
+            ):
+                failure = MemoryRecallAmbiguityReason.unauthorized_participant
+                break
+            if resolution.kind is ResolutionKind.ambiguous:
+                failure = MemoryRecallAmbiguityReason.ambiguous_participant
+                break
+            if mention.proper_name:
+                failure = MemoryRecallAmbiguityReason.unresolved_participant
+                break
+        return build_memory_recall_query_descriptor(
+            analysis,
+            resolved_participant_ids=resolved_ids,
+            resolved_mention_indices=resolved_indices,
+            participant_failure=failure,
         )
 
     async def _search_semantic_memories(self, text: str) -> SemanticSearchResult:

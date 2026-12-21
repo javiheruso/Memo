@@ -113,6 +113,7 @@ from app.retrieval.entity_resolver import ResolutionKind
 from app.retrieval.intent_router import FOLLOW_UP_TOPIC_LABELS
 from app.retrieval.query_descriptor import (
     FactContinuationStatus,
+    MemoryRecallQueryDescriptor,
     RequestClass,
     SubjectOrigin,
     _freeze_unique_strings,
@@ -1205,6 +1206,8 @@ def _validate_record_details(
             getattr(record, "id", None) != entity_id
             or getattr(record, "title", None) != item.title
             or getattr(record, "narrative", None) != item.narrative
+            or getattr(record, "approx_period_text", None) != item.approx_period_text
+            or getattr(record, "place_text", None) != item.place_text
         ):
             return _Invalid(
                 kind, entity_id, RelevanceState.indeterminate, "metadata_mismatch"
@@ -2698,6 +2701,12 @@ def _build_evidence_contract(
             if isinstance(item, FactItem)
             and _accepted_offer_fact_membership_valid(build_input, item.entity_id)
         )
+    if request_class is RequestClass.memory_recall:
+        relevant_memories = tuple(
+            item for item in selected_items if isinstance(item, MemoryItem)
+        )
+        if len(selected_items) != 1 or len(relevant_memories) != 1:
+            selected_items = ()
     selected_keys = {_item_key(item) for item in selected_items}
 
     units: list[EvidenceUnit] = []
@@ -2787,12 +2796,23 @@ def _build_evidence_contract(
         elif fact_entries and not hop_entries:
             related_fact_failure = AnswerReason.indeterminate_relevance
     else:
+        allow_single_participant_memory = (
+            request_class is RequestClass.memory_recall
+            and isinstance(
+                base_request.memory_recall_descriptor,
+                MemoryRecallQueryDescriptor,
+            )
+            and base_request.memory_recall_descriptor.is_usable
+        )
         for item in selected_items:
             entry = checked_by_key.get(_item_key(item))
             if entry is None:
                 continue
             unit = _make_unit(
-                entry, dialogue_subject_id=dialogue_subject_id, role_code=role_code
+                entry,
+                dialogue_subject_id=dialogue_subject_id,
+                role_code=role_code,
+                allow_single_participant_memory=allow_single_participant_memory,
             )
             if unit is None:
                 excluded.append(
@@ -3010,6 +3030,7 @@ def _make_unit(
     *,
     dialogue_subject_id: uuid.UUID | None,
     role_code: RelationshipRoleCode | None,
+    allow_single_participant_memory: bool = False,
 ) -> EvidenceUnit | None:
     ownership = entry.ownership
     claim_subject_id: uuid.UUID | None
@@ -3031,7 +3052,8 @@ def _make_unit(
                 return None
             claim_subject_id = dialogue_subject_id
         else:
-            if len(ownership.participants) < 2:
+            minimum_participants = 1 if allow_single_participant_memory else 2
+            if len(ownership.participants) < minimum_participants:
                 return None
             claim_subject_id = None
     display = entry.display

@@ -1878,6 +1878,13 @@ class EvidenceUnit:
                     "claim_subject_id=None is forbidden for fact and "
                     "relationship evidence"
                 )
+            if kind is EvidenceKind.memory:
+                if len(self.ownership.participants) < 1:
+                    raise AnswerContractError(
+                        "claim_subject_id=None memory requires complete original "
+                        "participant ownership"
+                    )
+                return
             if len(self.ownership.participants) < 2:
                 raise AnswerContractError(
                     "claim_subject_id=None is limited to complete "
@@ -2518,6 +2525,13 @@ class AnswerContract:
             dialogue_subject=self.dialogue_subject,
             units=units,
         )
+        self._validate_record_level_memory_scope(
+            decision=self.decision,
+            reason=self.reason,
+            copy_inputs=self.copy_inputs,
+            dialogue_subject=self.dialogue_subject,
+            units=units,
+        )
         self._validate_identification_dependencies(
             dialogue_subject=self.dialogue_subject,
             units=units,
@@ -2575,6 +2589,35 @@ class AnswerContract:
         """Read-only alias for ``copy_inputs``."""
 
         return self.copy_inputs
+
+    @staticmethod
+    def _validate_record_level_memory_scope(
+        *,
+        decision: AnswerDecision,
+        reason: AnswerReason,
+        copy_inputs: ContractCopyInputs,
+        dialogue_subject: PersonDisplay | None,
+        units: tuple[EvidenceUnit, ...],
+    ) -> None:
+        single_participant_record_level = any(
+            unit.kind is EvidenceKind.memory
+            and unit.claim_subject_id is None
+            and isinstance(unit.ownership, MemoryOwnership)
+            and len(unit.ownership.participants) == 1
+            for unit in units
+        )
+        if not single_participant_record_level:
+            return
+        if (
+            decision is not AnswerDecision.grounded
+            or reason is not AnswerReason.grounded_memory
+            or copy_inputs.query_class is not QueryCopyClass.memory_recall
+            or dialogue_subject is not None
+        ):
+            raise AnswerContractError(
+                "single-participant record-level memory is limited to "
+                "validated memory_recall contracts"
+            )
 
     @staticmethod
     def _validate_memory_verbalizable_projection(

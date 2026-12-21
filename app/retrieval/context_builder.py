@@ -41,6 +41,7 @@ from app.retrieval.fact_topics import FactTopic
 from app.retrieval.query_descriptor import (
     FactContinuationCheck,
     MediaScope,
+    MemoryRecallQueryDescriptor,
     PersonQueryMode,
     RequestClass,
     SubjectOrigin,
@@ -61,6 +62,15 @@ def _normalize_source_type(value: Any) -> str | None:
     if value is None:
         return None
     return str(_enum_value(value))
+
+
+def _optional_loaded_text(record: Any, field_name: str) -> str | None:
+    """Read an already-loaded optional text column without lazy attribute access."""
+    data = getattr(record, "__dict__", None)
+    if isinstance(data, dict) and field_name in data:
+        value = data[field_name]
+        return value if isinstance(value, str) else None
+    return None
 
 
 def _normalize_label(value: Any) -> str | None:
@@ -410,6 +420,8 @@ class MemoryItem:
     sensitivity_level: SensitivityLevel | None = None
     retrieval_origin: RetrievalOrigin | None = None
     verbalizable_participants: tuple[PersonDisplay, ...] = ()
+    approx_period_text: str | None = None
+    place_text: str | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -439,6 +451,10 @@ class MemoryItem:
         object.__setattr__(
             self, "retrieval_origin", _coerce_optional_origin(self.retrieval_origin)
         )
+        for field_name in ("approx_period_text", "place_text"):
+            value = getattr(self, field_name)
+            if value is not None and not isinstance(value, str):
+                raise TypeError(f"{field_name} must be a string or None")
 
     @property
     def sensitivity(self) -> SensitivityLevel | None:
@@ -684,6 +700,7 @@ class AnswerContext:
     fact_continuation_check: FactContinuationCheck | None = None
     temporal_scope: TemporalScope | None = None
     media_scope: MediaScope | None = None
+    memory_recall_descriptor: MemoryRecallQueryDescriptor | None = None
     semantic_only: bool = False
 
     def __post_init__(self) -> None:
@@ -759,6 +776,12 @@ class AnswerContext:
             self.media_scope, MediaScope
         ):
             raise TypeError("media_scope must be MediaScope")
+        if self.memory_recall_descriptor is not None and not isinstance(
+            self.memory_recall_descriptor, MemoryRecallQueryDescriptor
+        ):
+            raise TypeError(
+                "memory_recall_descriptor must be a MemoryRecallQueryDescriptor"
+            )
         if not isinstance(self.semantic_only, bool):
             raise TypeError("semantic_only must be a boolean")
 
@@ -1149,6 +1172,8 @@ class ContextBuilder:
             source_label=source_label,
             sensitivity_level=memory.sensitivity_level,
             retrieval_origin=retrieval_origin,
+            approx_period_text=_optional_loaded_text(memory, "approx_period_text"),
+            place_text=_optional_loaded_text(memory, "place_text"),
         )
 
     def event_item(

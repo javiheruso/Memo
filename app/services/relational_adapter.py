@@ -21,8 +21,6 @@ abstains instead of returning partial or generic data.
 
 from __future__ import annotations
 
-import re
-import unicodedata
 import uuid
 from dataclasses import dataclass
 
@@ -36,139 +34,8 @@ from app.relational.retriever import (
     TargetResolution,
 )
 from app.repositories.memory import MemoryRepository
+from app.retrieval.lexical import activity_tokens, lexical_tokens
 from app.services.admission import EvidenceAdmission
-
-_TOKEN = re.compile(r"[a-z0-9]+")
-
-_ACTIVITY_STOPWORDS: frozenset[str] = frozenset(
-    {
-        "a",
-        "al",
-        "algo",
-        "con",
-        "cuando",
-        "de",
-        "del",
-        "donde",
-        "el",
-        "ella",
-        "ellos",
-        "en",
-        "era",
-        "es",
-        "esa",
-        "ese",
-        "eso",
-        "fue",
-        "iba",
-        "ibamos",
-        "iban",
-        "ir",
-        "la",
-        "las",
-        "lo",
-        "los",
-        "mas",
-        "mi",
-        "mis",
-        "no",
-        "que",
-        "se",
-        "sin",
-        "sobre",
-        "son",
-        "su",
-        "sus",
-        "te",
-        "tu",
-        "tus",
-        "un",
-        "una",
-        "unas",
-        "unos",
-        "y",
-        "ya",
-        "compartia",
-        "compartir",
-        "estaba",
-        "estuvo",
-        "hacia",
-        "hizo",
-        "hacian",
-        "pasaba",
-        "salio",
-        "salia",
-        "salir",
-        "soliamos",
-        "solia",
-    }
-)
-
-# Short Spanish morphology normalization used only for conservative lexical
-# relevance between the question activity and the backing memory text.
-_SUFFIXES: tuple[str, ...] = (
-    "aciones",
-    "iciones",
-    "ando",
-    "iendo",
-    "aban",
-    "arian",
-    "ieron",
-    "aron",
-    "aban",
-    "aban",
-    "ado",
-    "ada",
-    "ados",
-    "adas",
-    "ido",
-    "ida",
-    "idos",
-    "idas",
-    "ar",
-    "er",
-    "ir",
-    "es",
-    "as",
-    "os",
-    "ia",
-    "ian",
-    "aba",
-    "a",
-    "o",
-    "e",
-)
-
-
-def _fold(value: str) -> str:
-    normalized = unicodedata.normalize("NFKD", value.casefold())
-    return "".join(char for char in normalized if not unicodedata.combining(char))
-
-
-def _stem(token: str) -> str:
-    if len(token) <= 3:
-        return token
-    for suffix in _SUFFIXES:
-        if token.endswith(suffix) and len(token) - len(suffix) >= 3:
-            token = token[: -len(suffix)]
-            break
-    if len(token) >= 4 and token.endswith("s"):
-        token = token[:-1]
-    return token
-
-
-def activity_tokens(text: str | None) -> frozenset[str]:
-    """Fold, tokenize and stem the content words of an activity phrase."""
-    if not text:
-        return frozenset()
-    tokens: set[str] = set()
-    for token in _TOKEN.findall(_fold(text)):
-        if len(token) < 2 or token in _ACTIVITY_STOPWORDS:
-            continue
-        stem = _stem(token)
-        if len(stem) >= 2 and stem not in _ACTIVITY_STOPWORDS:
-            tokens.add(stem)
-    return frozenset(tokens)
 
 
 def activity_matches_memory(activity: str | None, memory: Memory) -> bool:
@@ -185,7 +52,7 @@ def activity_matches_memory(activity: str | None, memory: Memory) -> bool:
     memory_text = " ".join(
         part for part in (memory.title or "", memory.narrative or "") if part
     )
-    haystack = activity_tokens(memory_text)
+    haystack = lexical_tokens(memory_text)
     return query <= haystack
 
 

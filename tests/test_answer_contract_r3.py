@@ -1567,13 +1567,43 @@ def test_none_claim_subject_is_limited_to_complete_multi_owner_evidence() -> Non
         make_fact_unit(claim_subject_id=None)
     with pytest.raises(AnswerContractError, match="required for fact and relationship"):
         make_relationship_unit(claim_subject_id=None)
-    with pytest.raises(AnswerContractError, match="multi-participant"):
-        make_memory_unit(
-            claim_subject_id=None,
-            ownership=MemoryOwnership(
-                participants=(ParticipantRole(SUBJECT_ID, "friend"),)
-            ),
+    single_participant_memory = make_memory_unit(
+        claim_subject_id=None,
+        ownership=MemoryOwnership(
+            participants=(ParticipantRole(SUBJECT_ID, "friend"),)
+        ),
+    )
+    assert single_participant_memory.record_level_claim is True
+    single_dependencies = derive_dependencies(units=(single_participant_memory,))
+    with pytest.raises(
+        AnswerContractError, match="single-participant record-level memory"
+    ):
+        AnswerContract(
+            decision=AnswerDecision.grounded,
+            reason=AnswerReason.grounded_memory,
+            dialogue_subject=None,
+            units=(single_participant_memory,),
+            dependencies=single_dependencies,
+            now=NOW,
         )
+    single_recall_contract = AnswerContract(
+        decision=AnswerDecision.grounded,
+        reason=AnswerReason.grounded_memory,
+        dialogue_subject=None,
+        units=(single_participant_memory,),
+        dependencies=single_dependencies,
+        copy_inputs=ContractCopyInputs(query_class=QueryCopyClass.memory_recall),
+        continuity=ContinuityPolicy(
+            may_continue_topic=True,
+            required_dependencies=single_dependencies,
+        ),
+        now=NOW,
+    )
+    assert single_recall_contract.source_refs == (
+        ContractSourceRef("person", SUBJECT_ID, "related"),
+        ContractSourceRef("memory", MEMORY_ID, "memory"),
+        ContractSourceRef("source", SOURCE_ID, "provenance"),
+    )
     with pytest.raises(AnswerContractError, match="multi-participant"):
         make_event_unit(
             claim_subject_id=None,

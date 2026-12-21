@@ -41,8 +41,6 @@ DTOs and request descriptors.
 
 from __future__ import annotations
 
-import re
-import unicodedata
 import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -73,11 +71,16 @@ from app.retrieval.context_builder import (
 )
 from app.retrieval.fact_topics import FactTopic, fact_matches_topic
 from app.retrieval.intent_router import RouteResult
+from app.retrieval.lexical import (
+    has_negation as _has_negation,
+)
+from app.retrieval.memory_recall import evaluate_memory_recall_relevance
 from app.retrieval.query_descriptor import (
     FactContinuationCheck,
     FactContinuationStatus,
     MediaScope,
     MediaScopeKind,
+    MemoryRecallQueryDescriptor,
     PersonQueryMode,
     RequestClass,
     SubjectOrigin,
@@ -85,11 +88,6 @@ from app.retrieval.query_descriptor import (
     _freeze_unique_uuids,
 )
 from app.services.relational_adapter import activity_matches_memory, activity_tokens
-
-_NEGATION = re.compile(
-    r"\b(?:no|nunca|jamas|tampoco|ni|sin|not|never|neither|nor|without|"
-    r"dont|doesnt|didnt|isnt|arent|wasnt|werent|cant|cannot|wont)\b"
-)
 
 _APPROVED_EVENT_STATUSES = frozenset(
     {EventStatus.planned.value, EventStatus.confirmed.value}
@@ -100,18 +98,6 @@ _ADMISSIBLE_MEMORY_STATUSES = frozenset(
 _EXCLUDED_MEMORY_STATUSES = frozenset(
     {MemoryStatus.candidate.value, MemoryStatus.archived.value}
 )
-
-
-def _fold(value: str) -> str:
-    normalized = unicodedata.normalize("NFKD", value.casefold())
-    return "".join(char for char in normalized if not unicodedata.combining(char))
-
-
-def _has_negation(*values: str | None) -> bool:
-    for value in values:
-        if value and _NEGATION.search(_fold(value)):
-            return True
-    return False
 
 
 def _freeze_strings(values: Any, field_name: str) -> tuple[str, ...]:
@@ -187,6 +173,7 @@ class RelevanceRequest:
     cited_source_ids: tuple[uuid.UUID, ...] = ()
     revalidated_source_ids: tuple[uuid.UUID, ...] = ()
     fact_continuation_check: FactContinuationCheck | None = None
+    memory_recall_descriptor: MemoryRecallQueryDescriptor | None = None
     now: datetime | None = None
     anchor_person_id: uuid.UUID | None = None
 
@@ -279,6 +266,12 @@ class RelevanceRequest:
             self.fact_continuation_check, FactContinuationCheck
         ):
             raise TypeError("fact_continuation_check must be a FactContinuationCheck")
+        if self.memory_recall_descriptor is not None and not isinstance(
+            self.memory_recall_descriptor, MemoryRecallQueryDescriptor
+        ):
+            raise TypeError(
+                "memory_recall_descriptor must be a MemoryRecallQueryDescriptor"
+            )
 
     @classmethod
     def from_plan(
@@ -351,6 +344,7 @@ class RelevanceRequest:
             cited_source_ids=route.cited_source_ids,
             revalidated_source_ids=route.revalidated_source_ids,
             fact_continuation_check=route.fact_continuation_check,
+            memory_recall_descriptor=route.memory_recall_descriptor,
             now=now,
             anchor_person_id=anchor_person_id,
         )
@@ -401,6 +395,7 @@ class RelevanceRequest:
             cited_source_ids=context.cited_source_ids,
             revalidated_source_ids=context.revalidated_source_ids,
             fact_continuation_check=context.fact_continuation_check,
+            memory_recall_descriptor=context.memory_recall_descriptor,
             now=now if now is not None else context.now,
             anchor_person_id=derived_anchor,
         )
@@ -990,9 +985,14 @@ def classify_memory_relevance(
     real ``Memory`` record; by default the item's title/narrative provide the
     same ``title``/``narrative`` attributes without any extra access.
     """
-    if request.semantic_only:
-        return RelevanceState.indeterminate
     rc = _effective_request_class(request)
+    if request.semantic_only:
+        descriptor = request.memory_recall_descriptor
+        if not (
+            rc is RequestClass.memory_recall
+            and isinstance(descriptor, MemoryRecallQueryDescriptor)
+        ):
+            return RelevanceState.indeterminate
     if rc is RequestClass.accepted_offer_person:
         gate = _overview_continuation_state(request, rc)
         if gate is not None:
@@ -1043,9 +1043,21 @@ def classify_memory_relevance(
         return RelevanceState.relevant
 
     if rc is RequestClass.memory_recall:
-        # Generic semantic memory recall has no approved positive signal, even
-        # if a stray activity/pattern field is present on the request.
-        return RelevanceState.indeterminate
+        descriptor = request.memory_recall_descriptor
+        if descriptor is None:
+            # Without a validated descriptor generic semantic recall remains
+            # indeterminate, preserving the R3.2a fail-closed behavior.
+            return RelevanceState.indeterminate
+        if not isinstance(descriptor, MemoryRecallQueryDescriptor):
+            return RelevanceState.indeterminate
+        if (
+            request.activity is not None
+            or request.relational_pattern is not None
+            or request.dialogue_subject_id is not None
+            or request.claim_subject_id is not None
+        ):
+            return RelevanceState.indeterminate
+        return evaluate_memory_recall_relevance(item, descriptor)
 
     activity = request.activity
     if rc is RequestClass.memory_participant_activity:
@@ -1436,6 +1448,16 @@ def select_relevant_evidence(
         )
     if rc is RequestClass.related_fact:
         return _select_related_fact_evidence(evidence, request)
+    if rc is RequestClass.memory_recall:
+        relevant = [
+            item
+            for item in evidence
+            if classify_item_relevance(item, request, now=now)
+            is RelevanceState.relevant
+        ]
+        if len(relevant) != 1 or not isinstance(relevant[0], MemoryItem):
+            return ()
+        return (relevant[0],)
     return tuple(
         item
         for item in evidence

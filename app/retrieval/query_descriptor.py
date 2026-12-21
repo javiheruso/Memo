@@ -94,6 +94,19 @@ class FactContinuationStatus(StrEnum):
     no_evidence = "no_evidence"
 
 
+class MemoryRecallAmbiguityReason(StrEnum):
+    """Closed fail-closed reasons for an unusable memory-recall descriptor."""
+
+    frame_only = "frame_only"
+    malformed_request = "malformed_request"
+    unsupported_temporal = "unsupported_temporal"
+    unsupported_spatial = "unsupported_spatial"
+    unresolved_participant = "unresolved_participant"
+    ambiguous_participant = "ambiguous_participant"
+    unauthorized_participant = "unauthorized_participant"
+    conflicting_constraints = "conflicting_constraints"
+
+
 def _freeze_unique_strings(values: Any, field_name: str) -> tuple[str, ...]:
     if values is None:
         return ()
@@ -394,6 +407,72 @@ def evaluate_fact_continuation(
     )
 
 
+@dataclass(frozen=True, slots=True)
+class MemoryRecallQueryDescriptor:
+    """Immutable typed query metadata for deterministic memory-recall recovery.
+
+    The descriptor carries only normalized request terms and resolved person
+    ids produced by the deterministic parser, resolver and admission flow. It
+    is never evidence, never a source, and never contains raw message text.
+    """
+
+    content_terms: tuple[str, ...] = ()
+    explicit_participant_ids: tuple[uuid.UUID, ...] = ()
+    negated: bool = False
+    temporal_terms: tuple[str, ...] = ()
+    spatial_terms: tuple[str, ...] = ()
+    unsupported_or_ambiguous: bool = False
+    ambiguity_reason: MemoryRecallAmbiguityReason | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "content_terms",
+            _freeze_unique_strings(self.content_terms, "content_terms"),
+        )
+        object.__setattr__(
+            self,
+            "explicit_participant_ids",
+            _freeze_unique_uuids(
+                self.explicit_participant_ids, "explicit_participant_ids"
+            ),
+        )
+        object.__setattr__(
+            self,
+            "temporal_terms",
+            _freeze_unique_strings(self.temporal_terms, "temporal_terms"),
+        )
+        object.__setattr__(
+            self,
+            "spatial_terms",
+            _freeze_unique_strings(self.spatial_terms, "spatial_terms"),
+        )
+        if not isinstance(self.negated, bool):
+            raise TypeError("negated must be a boolean")
+        if not isinstance(self.unsupported_or_ambiguous, bool):
+            raise TypeError("unsupported_or_ambiguous must be a boolean")
+        reason = self.ambiguity_reason
+        if reason is not None:
+            reason = _coerce_enum(
+                MemoryRecallAmbiguityReason, reason, "ambiguity_reason"
+            )
+            object.__setattr__(self, "ambiguity_reason", reason)
+        if self.unsupported_or_ambiguous and reason is None:
+            raise ValueError(
+                "unsupported/ambiguous descriptor requires a closed reason"
+            )
+        if not self.unsupported_or_ambiguous and reason is not None:
+            raise ValueError("ambiguity_reason requires unsupported_or_ambiguous=True")
+
+    @property
+    def is_usable(self) -> bool:
+        return (
+            not self.negated
+            and not self.unsupported_or_ambiguous
+            and bool(self.content_terms)
+        )
+
+
 __all__ = [
     "APPROVED_EVENT_TEMPORAL_SCOPE",
     "APPROVED_OVERVIEW_MEDIA_SCOPE",
@@ -403,6 +482,8 @@ __all__ = [
     "MediaRequestStatus",
     "MediaScope",
     "MediaScopeKind",
+    "MemoryRecallAmbiguityReason",
+    "MemoryRecallQueryDescriptor",
     "PersonQueryMode",
     "RequestClass",
     "SubjectOrigin",
