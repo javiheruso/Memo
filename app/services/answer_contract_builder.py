@@ -327,6 +327,15 @@ class _Checked:
 
 
 @dataclass(frozen=True, slots=True)
+class _MemoryProjectionPolicy:
+    """Validation inputs for the copy-only memory participant projection."""
+
+    enabled: bool
+    anchor_person_id: uuid.UUID | None
+    allowed_roles: frozenset[str]
+
+
+@dataclass(frozen=True, slots=True)
 class _ExcludedAudit:
     kind: EvidenceKind
     entity_id: uuid.UUID
@@ -728,6 +737,56 @@ def _validate_common_participants(
     return participants, None
 
 
+def _validated_verbalizable_participants(
+    item: MemoryItem,
+    *,
+    participants: tuple[ParticipantRole, ...],
+    people: Mapping[uuid.UUID, Any],
+    admission: EvidenceAdmission,
+    policy: _MemoryProjectionPolicy | None,
+) -> tuple[PersonDisplay, ...]:
+    """Validate the copy-only per-memory verbalizable participant projection.
+
+    Every projected person must be an original participant of this exact
+    memory, effectively authorized, carry a non-null role in the effective
+    allowed roles, be distinct from the dialogue-subject anchor, and match the
+    trusted authorized display record. Invalid entries are omitted (fail
+    closed); projection validation never changes ownership, roles, confidence,
+    provenance, dependencies or sources.
+    """
+    if (
+        policy is None
+        or not policy.enabled
+        or policy.anchor_person_id is None
+        or not item.verbalizable_participants
+    ):
+        return ()
+    roles_by_id = {
+        participant.person_id: participant.role for participant in participants
+    }
+    validated: list[PersonDisplay] = []
+    seen: set[uuid.UUID] = set()
+    for projected in item.verbalizable_participants:
+        if not isinstance(projected, PersonDisplay):
+            continue
+        person_id = projected.person_id
+        if person_id in seen or person_id == policy.anchor_person_id:
+            continue
+        role = roles_by_id.get(person_id)
+        if (
+            not isinstance(role, str)
+            or not role.strip()
+            or role not in policy.allowed_roles
+        ):
+            continue
+        display = _authorized_display(person_id, people, admission)
+        if display is None or display != projected:
+            continue
+        seen.add(person_id)
+        validated.append(projected)
+    return tuple(validated)
+
+
 def _record_person_ids(record: Any, kind: EvidenceKind) -> tuple[Any, ...]:
     if kind is EvidenceKind.fact:
         return (
@@ -752,6 +811,7 @@ def _admission_denied_invalid(
     people: Mapping[uuid.UUID, Any],
     admission: EvidenceAdmission,
     request_class: RequestClass | None,
+    projection_policy: _MemoryProjectionPolicy | None = None,
 ) -> _Invalid:
     entity_id = item.entity_id
     source = getattr(record, "source", None)
@@ -784,7 +844,13 @@ def _admission_denied_invalid(
             admission_denied=True,
         )
     detail = _validate_record_details(
-        item, record, kind, people, admission, request_class
+        item,
+        record,
+        kind,
+        people,
+        admission,
+        request_class,
+        projection_policy=projection_policy,
     )
     if isinstance(detail, _Invalid):
         return detail
@@ -872,6 +938,7 @@ def _validate_evidence_entry(
     admission: EvidenceAdmission,
     people: Mapping[uuid.UUID, Any],
     request_class: RequestClass | None,
+    projection_policy: _MemoryProjectionPolicy | None = None,
 ) -> _Checked | _Invalid:
     kind = _item_kind(item)
     entity_id = item.entity_id
@@ -906,7 +973,13 @@ def _validate_evidence_entry(
         )
     if not admitted:
         return _admission_denied_invalid(
-            item, record, kind, people, admission, request_class
+            item,
+            record,
+            kind,
+            people,
+            admission,
+            request_class,
+            projection_policy=projection_policy,
         )
     try:
         return _validate_record_details(
@@ -916,6 +989,7 @@ def _validate_evidence_entry(
             people,
             admission,
             request_class,
+            projection_policy=projection_policy,
         )
     except (AttributeError, TypeError, ValueError, KeyError, AnswerContractError):
         return _Invalid(
@@ -933,6 +1007,8 @@ def _validate_record_details(
     people: Mapping[uuid.UUID, Any],
     admission: EvidenceAdmission,
     request_class: RequestClass | None,
+    *,
+    projection_policy: _MemoryProjectionPolicy | None = None,
 ) -> _Checked | _Invalid:
     entity_id = item.entity_id
     provenance, provenance_error = _validate_provenance(item, record)
@@ -1176,6 +1252,13 @@ def _validate_record_details(
             return _Invalid(
                 kind, entity_id, RelevanceState.indeterminate, "missing_claim_text"
             )
+        projected_displays = _validated_verbalizable_participants(
+            item,
+            participants=participants,
+            people=people,
+            admission=admission,
+            policy=projection_policy,
+        )
         return _Checked(
             item=item,
             kind=kind,
@@ -1185,7 +1268,11 @@ def _validate_record_details(
             provenance=provenance,
             sensitivity=sensitivity,
             claim_text=claim_text,
-            display=MemoryDisplay(title=item.title, participants=tuple(displays)),
+            display=MemoryDisplay(
+                title=item.title,
+                participants=tuple(displays),
+                verbalizable_participants=projected_displays,
+            ),
         )
 
     if kind is EvidenceKind.event:
@@ -2522,6 +2609,13 @@ def _build_evidence_contract(
                 if role in admission.scope.allowed_roles
             )
         base_request = replace(base_request, allowed_roles=effective_roles)
+    else:
+        effective_roles = ()
+    projection_policy = _MemoryProjectionPolicy(
+        enabled=request_class is RequestClass.memory_participant_activity,
+        anchor_person_id=dialogue_subject_id,
+        allowed_roles=frozenset(effective_roles),
+    )
     relation_person_ids = {
         candidate.id
         for candidate in context.related_people
@@ -2562,7 +2656,14 @@ def _build_evidence_contract(
                 )
             )
             continue
-        result = _validate_evidence_entry(item, entry, admission, people, request_class)
+        result = _validate_evidence_entry(
+            item,
+            entry,
+            admission,
+            people,
+            request_class,
+            projection_policy=projection_policy,
+        )
         if isinstance(result, _Invalid):
             excluded.append(result)
         else:

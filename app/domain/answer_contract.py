@@ -1188,16 +1188,48 @@ class RelationshipDisplay:
 
 @dataclass(frozen=True, slots=True)
 class MemoryDisplay:
-    """Display snapshot for stored memory copy; narrative stays claim_text."""
+    """Display snapshot for stored memory copy; narrative stays claim_text.
+
+    ``verbalizable_participants`` is an optional per-memory projection of the
+    admitted related participants whose names a future renderer may verbalize.
+    It is metadata only: it never replaces the original participant list,
+    ownership roles, dependencies, provenance or sources.
+    """
 
     title: str | None = None
     participants: tuple[PersonDisplay, ...] = ()
+    verbalizable_participants: tuple[PersonDisplay, ...] = ()
 
     def __post_init__(self) -> None:
         if self.title is not None:
             _require_non_empty_str(self.title, "title")
         participants = _freeze_person_displays(self.participants, "participants")
         object.__setattr__(self, "participants", participants)
+        verbalizable = _freeze_person_displays(
+            self.verbalizable_participants, "verbalizable_participants"
+        )
+        participants_by_id = {
+            participant.person_id: participant for participant in participants
+        }
+        for projected in verbalizable:
+            original = participants_by_id.get(projected.person_id)
+            if original is None:
+                raise AnswerContractError(
+                    "memory verbalizable participants must be original record "
+                    "participants"
+                )
+            if original != projected:
+                raise AnswerContractError(
+                    "memory verbalizable participant display must match the "
+                    "original display"
+                )
+        object.__setattr__(self, "verbalizable_participants", verbalizable)
+
+    @property
+    def verbalizable_related_participants(self) -> tuple[PersonDisplay, ...]:
+        """Compatibility alias for the per-memory verbalizable projection."""
+
+        return self.verbalizable_participants
 
 
 @dataclass(frozen=True, slots=True)
@@ -1905,6 +1937,17 @@ class EvidenceUnit:
                     raise AnswerContractError(
                         "unit display participants must match original-record ownership"
                     )
+            if isinstance(display, MemoryDisplay) and display.verbalizable_participants:
+                role_by_id = {
+                    participant.person_id: participant.role
+                    for participant in ownership.participants
+                }
+                for projected in display.verbalizable_participants:
+                    if not role_by_id.get(projected.person_id):
+                        raise AnswerContractError(
+                            "memory verbalizable participants require an original "
+                            "non-null role"
+                        )
 
     @property
     def metadata_only(self) -> bool:
@@ -2471,6 +2514,10 @@ class AnswerContract:
             dependencies=dependencies,
             identification_dependencies=identification_dependencies,
         )
+        self._validate_memory_verbalizable_projection(
+            dialogue_subject=self.dialogue_subject,
+            units=units,
+        )
         self._validate_identification_dependencies(
             dialogue_subject=self.dialogue_subject,
             units=units,
@@ -2528,6 +2575,37 @@ class AnswerContract:
         """Read-only alias for ``copy_inputs``."""
 
         return self.copy_inputs
+
+    @staticmethod
+    def _validate_memory_verbalizable_projection(
+        *,
+        dialogue_subject: PersonDisplay | None,
+        units: tuple[EvidenceUnit, ...],
+    ) -> None:
+        projection_present = any(
+            unit.kind is EvidenceKind.memory
+            and isinstance(unit.display, MemoryDisplay)
+            and bool(unit.display.verbalizable_participants)
+            for unit in units
+        )
+        if not projection_present:
+            return
+        if dialogue_subject is None:
+            raise AnswerContractError(
+                "memory verbalizable participants require a verified dialogue subject"
+            )
+        for unit in units:
+            if unit.kind is not EvidenceKind.memory:
+                continue
+            display = unit.display
+            if not isinstance(display, MemoryDisplay):
+                continue
+            for projected in display.verbalizable_participants:
+                if projected.person_id == dialogue_subject.person_id:
+                    raise AnswerContractError(
+                        "memory verbalizable participants cannot include the "
+                        "dialogue subject"
+                    )
 
     @staticmethod
     def _validate_dialogue_subject_dependency_roles(

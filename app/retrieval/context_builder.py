@@ -11,6 +11,7 @@ from app.domain.answer_contract import (
     MediaParticipant,
     MemoryOwnership,
     ParticipantRole,
+    PersonDisplay,
     Provenance,
     RelationshipOwnership,
 )
@@ -121,6 +122,29 @@ def _freeze_participant_roles(
         if not isinstance(participant, ParticipantRole):
             raise AnswerContractError(
                 f"{field_name} entries must be ParticipantRole values"
+            )
+        if participant.person_id in seen:
+            raise AnswerContractError(f"{field_name} must not repeat a person")
+        seen.add(participant.person_id)
+    return items
+
+
+def _freeze_person_displays(
+    participants: Any, field_name: str
+) -> tuple[PersonDisplay, ...]:
+    if participants is None:
+        return ()
+    if isinstance(participants, (str, bytes, bytearray)):
+        raise AnswerContractError(f"{field_name} must be a sequence")
+    try:
+        items = tuple(participants)
+    except TypeError as exc:
+        raise AnswerContractError(f"{field_name} must be a sequence") from exc
+    seen: set[uuid.UUID] = set()
+    for participant in items:
+        if not isinstance(participant, PersonDisplay):
+            raise AnswerContractError(
+                f"{field_name} entries must be PersonDisplay values"
             )
         if participant.person_id in seen:
             raise AnswerContractError(f"{field_name} must not repeat a person")
@@ -385,12 +409,20 @@ class MemoryItem:
     source_label: str | None = None
     sensitivity_level: SensitivityLevel | None = None
     retrieval_origin: RetrievalOrigin | None = None
+    verbalizable_participants: tuple[PersonDisplay, ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(
             self,
             "participants",
             _freeze_participant_roles(self.participants, "participants"),
+        )
+        object.__setattr__(
+            self,
+            "verbalizable_participants",
+            _freeze_person_displays(
+                self.verbalizable_participants, "verbalizable_participants"
+            ),
         )
         object.__setattr__(
             self, "source_id", _coerce_optional_uuid(self.source_id, "source_id")
@@ -427,6 +459,12 @@ class MemoryItem:
     @property
     def ownership(self) -> MemoryOwnership | None:
         return self.contract_ownership()
+
+    @property
+    def verbalizable_related_participants(self) -> tuple[PersonDisplay, ...]:
+        """Compatibility alias for the per-memory verbalizable projection."""
+
+        return self.verbalizable_participants
 
     def contract_ownership(self) -> MemoryOwnership | None:
         if not self.participants:

@@ -14,6 +14,7 @@ from app.claims.contradiction import (
 )
 from app.claims.deterministic import DeterministicClaimExtractor
 from app.claims.grouping import ClaimGrouper, DeterministicClaimGrouper
+from app.domain.answer_contract import AnswerContractError, PersonDisplay
 from app.domain.conversation_context import (
     DEFAULT_RESPONDER_HISTORY_TURNS,
     DEFAULT_RESPONDER_MAX_HISTORY_CHARS,
@@ -125,6 +126,75 @@ from app.services.claim_ingestion import ClaimIngestionService
 from app.services.relational_adapter import adapt_memory_participants
 
 logger = logging.getLogger(__name__)
+
+
+def _projection_allowed_roles(
+    admission: EvidenceAdmission | None,
+) -> frozenset[str] | None:
+    scope = getattr(admission, "scope", None)
+    roles = getattr(scope, "allowed_roles", None)
+    if roles is None:
+        roles = getattr(admission, "allowed_roles", None)
+    if not isinstance(roles, frozenset) or not roles:
+        return None
+    if any(not isinstance(role, str) or not role.strip() for role in roles):
+        return None
+    return roles
+
+
+def _projection_person_authorized(
+    admission: EvidenceAdmission | None, person_id: uuid.UUID | None
+) -> bool:
+    if admission is None or not isinstance(person_id, uuid.UUID):
+        return False
+    scope = getattr(admission, "scope", None)
+    authorized_ids = getattr(scope, "authorized_person_ids", None)
+    if isinstance(authorized_ids, frozenset) and person_id not in authorized_ids:
+        return False
+    authorize = getattr(admission, "person_authorized", None)
+    if not callable(authorize):
+        return False
+    try:
+        return authorize(person_id) is True
+    except (AttributeError, TypeError, ValueError):
+        return False
+
+
+def _memory_participant_role(memory: object, person_id: uuid.UUID) -> str | None:
+    for participant in getattr(memory, "people", ()) or ():
+        if getattr(participant, "person_id", None) != person_id:
+            continue
+        role = getattr(participant, "role", None)
+        if isinstance(role, str) and role.strip():
+            return role
+        return None
+    return None
+
+
+def _memory_projection_display(
+    *,
+    admission: EvidenceAdmission | None,
+    allowed_roles: frozenset[str] | None,
+    memory: object,
+    target: object,
+    target_person_id: uuid.UUID,
+    anchor_person_id: uuid.UUID,
+) -> PersonDisplay | None:
+    if (
+        admission is None
+        or allowed_roles is None
+        or target_person_id == anchor_person_id
+        or getattr(target, "id", None) != target_person_id
+        or not _projection_person_authorized(admission, target_person_id)
+    ):
+        return None
+    role = _memory_participant_role(memory, target_person_id)
+    if role is None or role not in allowed_roles:
+        return None
+    try:
+        return PersonDisplay(target_person_id, getattr(target, "display_name", None))
+    except (AnswerContractError, TypeError):
+        return None
 
 
 def _log_interpreter_failure(exc: Exception) -> None:
@@ -1542,12 +1612,16 @@ class ConversationService:
         related_people: list[PersonCandidate] = []
         memories: list[MemoryItem] = []
         seen_targets: set[uuid.UUID] = set()
-        seen_memories: set[uuid.UUID] = set()
+        memory_order: list[uuid.UUID] = []
+        memory_records: dict[uuid.UUID, object] = {}
+        projection_by_memory: dict[uuid.UUID, list[PersonDisplay]] = {}
+        projection_seen: dict[uuid.UUID, set[uuid.UUID]] = {}
+        allowed_roles = _projection_allowed_roles(self._admission)
         for match in matches:
             if match.target_person_id == anchor.id:
                 continue
             target = await self._authorized_person(match.target_person_id)
-            if target is None:
+            if target is None or getattr(target, "id", None) != match.target_person_id:
                 continue
             if target.id not in seen_targets:
                 seen_targets.add(target.id)
@@ -1555,17 +1629,40 @@ class ConversationService:
                     PersonCandidate(id=target.id, display_name=target.display_name)
                 )
             for memory in match.memories:
-                if memory.id in seen_memories:
+                memory_id = getattr(memory, "id", None)
+                if not isinstance(memory_id, uuid.UUID):
                     continue
-                if not self._admission.admit_memory(memory):
+                if memory_id not in memory_records:
+                    if not self._admission.admit_memory(memory):
+                        continue
+                    memory_records[memory_id] = memory
+                    memory_order.append(memory_id)
+                    projection_by_memory[memory_id] = []
+                    projection_seen[memory_id] = set()
+                canonical_memory = memory_records[memory_id]
+                if match.target_person_id in projection_seen[memory_id]:
                     continue
-                seen_memories.add(memory.id)
-                memories.append(
-                    self._context_builder.memory_item(
-                        memory,
-                        retrieval_origin=RetrievalOrigin.relational,
-                    )
+                display = _memory_projection_display(
+                    admission=self._admission,
+                    allowed_roles=allowed_roles,
+                    memory=canonical_memory,
+                    target=target,
+                    target_person_id=match.target_person_id,
+                    anchor_person_id=anchor.id,
                 )
+                if display is None:
+                    continue
+                projection_seen[memory_id].add(match.target_person_id)
+                projection_by_memory[memory_id].append(display)
+        for memory_id in memory_order:
+            item = self._context_builder.memory_item(
+                memory_records[memory_id],
+                retrieval_origin=RetrievalOrigin.relational,
+            )
+            focused = tuple(projection_by_memory[memory_id])
+            if focused:
+                item = replace(item, verbalizable_participants=focused)
+            memories.append(item)
         if not related_people or not memories:
             return self._relational_abstain_context(plan, anchor), None
         return (
