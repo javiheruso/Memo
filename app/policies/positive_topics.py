@@ -19,6 +19,13 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Sequence
 
+from app.domain.answer_contract import (
+    AnswerContract,
+    EventDisplay,
+    MediaDisplay,
+    MemoryDisplay,
+    RelationshipDisplay,
+)
 from app.domain.enums import Intent
 from app.policies.sensitive_topics import SensitiveTopic, matches_topic
 from app.retrieval.context_builder import AnswerContext
@@ -92,6 +99,37 @@ def context_topic_grounding(context: AnswerContext) -> str:
     return " ".join(parts)
 
 
+def contract_topic_grounding(contract: AnswerContract) -> str:
+    """Text of contract-eligible evidence an answer may truthfully paraphrase.
+
+    Only the frozen contract's validated ``dialogue_subject`` and claimable
+    ``units`` qualify. Discarded context, relevance audit entries, candidates,
+    copy inputs and history never contribute: a topic that only survived in
+    excluded context is not grounded and cannot justify an unsolicited offer.
+    """
+    parts: list[str] = []
+    if contract.dialogue_subject is not None:
+        parts.append(contract.dialogue_subject.display_name)
+    for unit in contract.units:
+        parts.append(unit.claim_text)
+        display = unit.display
+        if isinstance(display, MemoryDisplay) and display.title:
+            parts.append(display.title)
+        elif isinstance(display, RelationshipDisplay):
+            for person in (
+                display.other_person,
+                display.person_a,
+                display.person_b,
+            ):
+                if person is not None:
+                    parts.append(person.display_name)
+        elif isinstance(display, EventDisplay):
+            parts.append(display.title)
+        elif isinstance(display, MediaDisplay) and display.place_text:
+            parts.append(display.place_text)
+    return " ".join(part for part in parts if part)
+
+
 def may_offer_positive_topics(
     *,
     topics: Sequence[str],
@@ -111,9 +149,7 @@ def may_offer_positive_topics(
     if mentioned_topics(current, topics):
         # The person's current topic already wins; never propose it back.
         return False
-    return not any(
-        mentioned_topics(prior, topics) for prior in prior_turn_texts
-    )
+    return not any(mentioned_topics(prior, topics) for prior in prior_turn_texts)
 
 
 def _is_offer_shape(text: str) -> bool:

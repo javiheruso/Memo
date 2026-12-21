@@ -1651,7 +1651,13 @@ async def test_unlinked_media_reauth_and_subject_primary_binding(
             allowed_conversation.id, owner_session_id="allowed-owner"
         )
     )
-    assert any("FOTO PRINCIPAL PERMITIDA" in turn.text for turn in allowed_window.turns)
+    # R3.4: the unlinked primary-media fallback remains an admission-level
+    # compatibility path, but a persisted media-only turn without
+    # MediaPerson participants/provenance is not contract-derived and fails
+    # closed during continuity revalidation.
+    assert all(
+        "FOTO PRINCIPAL PERMITIDA" not in turn.text for turn in allowed_window.turns
+    )
     assert allowed_responder.contexts == []
     assert responder.contexts == []
 

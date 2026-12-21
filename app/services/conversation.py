@@ -2,7 +2,7 @@ import difflib
 import logging
 import re
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
@@ -38,7 +38,15 @@ from app.domain.conversation_context import (
     bound_conversation_history,
 )
 from app.domain.conversation_window import ConversationWindow, TurnSnapshot
-from app.domain.enums import EpistemicKind, Intent, SensitivityLevel
+from app.domain.enums import (
+    EpistemicKind,
+    EventStatus,
+    FactStatus,
+    Intent,
+    MediaType,
+    RelationshipStatus,
+    SensitivityLevel,
+)
 from app.domain.provisional_referent import (
     ProvisionalReferent,
     project_provisional_referent,
@@ -63,6 +71,7 @@ from app.llm.prompt_builder import allowed_sources
 from app.models import ConversationProfile, KnowledgeGap, Person
 from app.policies.positive_topics import (
     context_topic_grounding,
+    contract_topic_grounding,
     is_open_topic_request,
     may_offer_positive_topics,
     mentioned_topics,
@@ -78,6 +87,8 @@ from app.policies.sensitive_topics import (
     matches_topic,
 )
 from app.policies.trust import (
+    epistemic_kind_for_fact,
+    epistemic_kind_for_relationship,
     filter_sensitive_memories,
     is_answerable_fact_status,
 )
@@ -740,8 +751,42 @@ def _provisional_identity_clarification(referent: ProvisionalReferent) -> str:
     )
 
 
+_SOURCE_ENTITY_TYPES = frozenset(
+    {"person", "relationship", "fact", "memory", "event", "media", "source"}
+)
+_EVIDENCE_ENTITY_TYPES = frozenset({"fact", "relationship", "memory", "event", "media"})
+_PERSON_USAGE_TYPES = frozenset({"subject", "related", "candidate"})
+_EVENT_CONTRACT_STATUSES = frozenset(
+    {EventStatus.planned.value, EventStatus.confirmed.value}
+)
+_MEDIA_TYPE_VALUES = frozenset(media_type.value for media_type in MediaType)
+
+
+def _enum_string(value: Any) -> str | None:
+    if value is None:
+        return None
+    raw = getattr(value, "value", value)
+    return raw if isinstance(raw, str) else None
+
+
+@dataclass(frozen=True, slots=True)
+class _AuthorizedTurnSource:
+    entity_type: str
+    entity_id: uuid.UUID
+    usage_type: str | None
+    record: Any
+
+
 class _StoredSourceAuthorizer:
-    """Revalidates persisted response sources against one fresh admission."""
+    """Revalidates persisted response sources against one fresh admission.
+
+    Persisted metadata proves entity type, entity id, usage/role, record
+    existence, current state/confidence/sensitivity/ownership/provenance and
+    the turn-level presence of the record's required persons/participants and
+    provenance source. It cannot prove per-claim unit-to-dependency links,
+    the original contract decision/reason, or categories that were never
+    persisted; those guarantees remain explicit schema limitations.
+    """
 
     def __init__(self, session: AsyncSession, admission: EvidenceAdmission | None):
         self._admission = admission
@@ -753,53 +798,384 @@ class _StoredSourceAuthorizer:
         self._media = MediaRepository(session)
         self._sources = SourceRepository(session)
 
-    async def source_authorized(self, source) -> bool:
-        if self._admission is None:
-            return True
-        entity_type = source.entity_type
-        entity_id = source.entity_id
-        if not isinstance(entity_id, uuid.UUID):
+    @staticmethod
+    def _normalize_sources(
+        sources,
+    ) -> tuple[tuple[str, uuid.UUID, str | None], ...] | None:
+        if sources is None:
+            return None
+        try:
+            items = tuple(sources)
+        except TypeError:
+            return None
+        normalized: list[tuple[str, uuid.UUID, str | None]] = []
+        seen: set[tuple[str, uuid.UUID]] = set()
+        for source in items:
+            entity_type = getattr(source, "entity_type", None)
+            entity_id = getattr(source, "entity_id", None)
+            usage_type = getattr(source, "usage_type", None)
+            if (
+                not isinstance(entity_type, str)
+                or entity_type not in _SOURCE_ENTITY_TYPES
+            ):
+                return None
+            if not isinstance(entity_id, uuid.UUID):
+                return None
+            if usage_type is not None and not isinstance(usage_type, str):
+                return None
+            key = (entity_type, entity_id)
+            if key in seen:
+                return None
+            seen.add(key)
+            normalized.append((entity_type, entity_id, usage_type))
+        return tuple(normalized)
+
+    @staticmethod
+    def _source_shape_authorized(
+        normalized: tuple[tuple[str, uuid.UUID, str | None], ...],
+    ) -> bool:
+        for entity_type, _entity_id, usage_type in normalized:
+            if entity_type == "person":
+                if usage_type not in _PERSON_USAGE_TYPES:
+                    return False
+            elif entity_type == "source":
+                if usage_type != "provenance":
+                    return False
+            elif entity_type in ("fact", "relationship"):
+                if usage_type not in (
+                    EpistemicKind.verified_fact.value,
+                    EpistemicKind.probable_fact.value,
+                ):
+                    return False
+            elif entity_type == "memory":
+                if usage_type != "memory":
+                    return False
+            elif entity_type == "event":
+                if usage_type not in _EVENT_CONTRACT_STATUSES:
+                    return False
+            elif entity_type == "media" and usage_type != "media":
+                return False
+        candidate_ids = [
+            entity_id
+            for entity_type, entity_id, usage_type in normalized
+            if entity_type == "person" and usage_type == "candidate"
+        ]
+        # A clarification contract persists only its validated candidate
+        # person references; a partial/mixed turn is never contract-derived.
+        if candidate_ids and (
+            len(candidate_ids) != len(normalized) or len(candidate_ids) < 2
+        ):
             return False
+        subject_ids = [
+            entity_id
+            for entity_type, entity_id, usage_type in normalized
+            if entity_type == "person" and usage_type == "subject"
+        ]
+        return len(subject_ids) <= 1
+
+    async def _authorize_source(
+        self,
+        entity_type: str,
+        entity_id: uuid.UUID,
+        usage_type: str | None,
+        *,
+        allow_probable_downgrade: bool,
+    ) -> _AuthorizedTurnSource | None:
+        if self._admission is None:
+            return None
         if entity_type == "person":
             person = await self._people.get(entity_id)
-            return self._admission.person_authorized(
-                person.id if person is not None else None
+            if person is None or not self._admission.person_authorized(
+                getattr(person, "id", None)
+            ):
+                return None
+            display_name = getattr(person, "display_name", None)
+            if not isinstance(display_name, str) or not display_name.strip():
+                return None
+            return _AuthorizedTurnSource(entity_type, entity_id, usage_type, person)
+        if entity_type == "source":
+            stored_source = await self._sources.get(entity_id)
+            if stored_source is None or not self._admission.admit_source_record(
+                stored_source
+            ):
+                return None
+            return _AuthorizedTurnSource(
+                entity_type, entity_id, usage_type, stored_source
             )
         if entity_type == "relationship":
             relationship = await self._relationships.get(entity_id)
-            return self._admission.admit_relationship(relationship)
+            if relationship is None or not self._admission.admit_relationship(
+                relationship
+            ):
+                return None
+            status = _enum_string(getattr(relationship, "status", None))
+            if status not in (
+                RelationshipStatus.verified.value,
+                RelationshipStatus.probable.value,
+            ):
+                return None
+            expected_usage = epistemic_kind_for_relationship(
+                RelationshipStatus(status)
+            ).value
+            if usage_type != expected_usage:
+                return None
+            return _AuthorizedTurnSource(
+                entity_type, entity_id, usage_type, relationship
+            )
         if entity_type == "fact":
             fact = await self._facts.get(entity_id)
-            return self._admission.admit_fact(fact)
+            if fact is None or not self._admission.admit_fact(fact):
+                return None
+            status = _enum_string(getattr(fact, "status", None))
+            if status not in (
+                FactStatus.verified.value,
+                FactStatus.probable.value,
+            ):
+                return None
+            expected_usage = epistemic_kind_for_fact(FactStatus(status)).value
+            if usage_type == expected_usage:
+                pass
+            elif (
+                status == FactStatus.verified.value
+                and usage_type == EpistemicKind.probable_fact.value
+                and allow_probable_downgrade
+            ):
+                # A verified stored fact legitimately persists probable_fact
+                # only through a probable related_fact identification hop.
+                pass
+            else:
+                return None
+            return _AuthorizedTurnSource(entity_type, entity_id, usage_type, fact)
         if entity_type == "memory":
             memory = await self._memory_repo.get(entity_id)
-            return self._admission.admit_memory(memory)
+            if memory is None or not self._admission.admit_memory(memory):
+                return None
+            if usage_type != "memory":
+                return None
+            return _AuthorizedTurnSource(entity_type, entity_id, usage_type, memory)
         if entity_type == "event":
             event = await self._events.get(entity_id)
-            return self._admission.admit_event(event)
+            if event is None or not self._admission.admit_event(event):
+                return None
+            status = _enum_string(getattr(event, "status", None))
+            if status not in _EVENT_CONTRACT_STATUSES:
+                return None
+            if usage_type != status:
+                return None
+            return _AuthorizedTurnSource(entity_type, entity_id, usage_type, event)
         if entity_type == "media":
             media = await self._media.get(entity_id)
-            if media is None:
-                return False
-            if self._admission.admit_media(media):
+            if media is None or not self._admission.admit_media(media):
+                return None
+            media_type = _enum_string(getattr(media, "media_type", None))
+            if (
+                media_type is None
+                or media_type.strip().lower() not in _MEDIA_TYPE_VALUES
+            ):
+                return None
+            if usage_type != "media":
+                return None
+            return _AuthorizedTurnSource(entity_type, entity_id, usage_type, media)
+        return None
+
+    @staticmethod
+    def _turn_closure_authorized(
+        validated: Mapping[tuple[str, uuid.UUID], _AuthorizedTurnSource],
+    ) -> bool:
+        entries = tuple(validated.values())
+        person_entries = [entry for entry in entries if entry.entity_type == "person"]
+        evidence_entries = [
+            entry for entry in entries if entry.entity_type in _EVIDENCE_ENTITY_TYPES
+        ]
+        source_entries = [entry for entry in entries if entry.entity_type == "source"]
+        candidate_entries = [
+            entry for entry in person_entries if entry.usage_type == "candidate"
+        ]
+        if candidate_entries:
+            return (
+                all(
+                    entry.entity_type == "person" and entry.usage_type == "candidate"
+                    for entry in entries
+                )
+                and len(candidate_entries) >= 2
+            )
+        if not evidence_entries:
+            if not entries:
                 return True
-            if list(getattr(media, "people", ()) or ()):
+            return (
+                len(entries) == 1
+                and entries[0].entity_type == "person"
+                and entries[0].usage_type == "subject"
+            )
+
+        evidence_types = {entry.entity_type for entry in evidence_entries}
+        if len(evidence_types) > 1 and evidence_types != {"fact", "relationship"}:
+            return False
+        if evidence_types == {"fact", "relationship"}:
+            relationship_count = sum(
+                1 for entry in evidence_entries if entry.entity_type == "relationship"
+            )
+            if relationship_count != 1:
                 return False
-            subject_id = self._admission.subject_person_id
+
+        person_usage = {entry.entity_id: entry.usage_type for entry in person_entries}
+        subject_ids = [
+            entry.entity_id for entry in person_entries if entry.usage_type == "subject"
+        ]
+        if len(subject_ids) > 1:
+            return False
+        subject_id = subject_ids[0] if subject_ids else None
+
+        required_person_ids: set[uuid.UUID] = set()
+        required_source_ids: set[uuid.UUID] = set()
+        fact_entries: list[_AuthorizedTurnSource] = []
+        relationship_entries: list[_AuthorizedTurnSource] = []
+        for entry in evidence_entries:
+            record = entry.record
+            source_id = getattr(record, "source_id", None)
+            if not isinstance(source_id, uuid.UUID):
+                return False
+            required_source_ids.add(source_id)
+            if entry.entity_type == "fact":
+                fact_entries.append(entry)
+                subject_person_id = getattr(record, "subject_person_id", None)
+                if not isinstance(subject_person_id, uuid.UUID):
+                    return False
+                required_person_ids.add(subject_person_id)
+                related_person_id = getattr(record, "related_person_id", None)
+                if related_person_id is not None:
+                    if not isinstance(related_person_id, uuid.UUID):
+                        return False
+                    required_person_ids.add(related_person_id)
+            elif entry.entity_type == "relationship":
+                relationship_entries.append(entry)
+                person_a_id = getattr(record, "person_a_id", None)
+                person_b_id = getattr(record, "person_b_id", None)
+                if (
+                    not isinstance(person_a_id, uuid.UUID)
+                    or not isinstance(person_b_id, uuid.UUID)
+                    or person_a_id == person_b_id
+                ):
+                    return False
+                required_person_ids.update({person_a_id, person_b_id})
+            else:
+                people = list(getattr(record, "people", ()) or ())
+                if not people:
+                    return False
+                participant_ids: list[uuid.UUID] = []
+                for participant in people:
+                    person_id = getattr(participant, "person_id", None)
+                    if not isinstance(person_id, uuid.UUID):
+                        return False
+                    participant_ids.append(person_id)
+                if len(set(participant_ids)) != len(participant_ids):
+                    return False
+                required_person_ids.update(participant_ids)
+
+        if set(person_usage) != required_person_ids:
+            return False
+        if subject_id is not None and subject_id not in required_person_ids:
+            return False
+        for person_id, usage_type in person_usage.items():
+            if person_id == subject_id:
+                if usage_type != "subject":
+                    return False
+            elif usage_type != "related":
+                return False
+
+        if fact_entries or relationship_entries:
             if subject_id is None:
                 return False
-            subject = await self._people.get(subject_id)
-            if subject is None:
-                return False
-            return self._admission.admit_media(
-                media,
-                subject_person_id=subject_id,
-                primary_media_id=subject.primary_media_id,
+            for entry in fact_entries:
+                if getattr(entry.record, "subject_person_id", None) != subject_id:
+                    return False
+            for entry in relationship_entries:
+                endpoints = {
+                    getattr(entry.record, "person_a_id", None),
+                    getattr(entry.record, "person_b_id", None),
+                }
+                if subject_id not in endpoints:
+                    return False
+        if (
+            any(entry.entity_type in ("event", "media") for entry in evidence_entries)
+            and subject_id is None
+        ):
+            return False
+
+        if fact_entries and relationship_entries:
+            hop_usage = relationship_entries[0].usage_type
+            for entry in fact_entries:
+                status = _enum_string(getattr(entry.record, "status", None))
+                if status == FactStatus.verified.value:
+                    expected_usage = (
+                        EpistemicKind.probable_fact.value
+                        if hop_usage == EpistemicKind.probable_fact.value
+                        else EpistemicKind.verified_fact.value
+                    )
+                    if entry.usage_type != expected_usage:
+                        return False
+
+        persisted_source_ids = {entry.entity_id for entry in source_entries}
+        return persisted_source_ids == required_source_ids
+
+    async def source_authorized(self, source) -> bool:
+        if self._admission is None:
+            return True
+        normalized = self._normalize_sources((source,))
+        if normalized is None or not self._source_shape_authorized(normalized):
+            return False
+        entity_type, entity_id, usage_type = normalized[0]
+        allow_downgrade = (
+            entity_type == "fact" and usage_type == EpistemicKind.probable_fact.value
+        )
+        return (
+            await self._authorize_source(
+                entity_type,
+                entity_id,
+                usage_type,
+                allow_probable_downgrade=allow_downgrade,
             )
-        if entity_type == "source":
-            stored_source = await self._sources.get(entity_id)
-            return self._admission.admit_source_record(stored_source)
-        return False
+            is not None
+        )
+
+    async def turn_sources_authorized(
+        self,
+        sources,
+        cache: dict[Any, _AuthorizedTurnSource | None] | None = None,
+    ) -> bool:
+        if self._admission is None:
+            return True
+        normalized = self._normalize_sources(sources)
+        if normalized is None or not self._source_shape_authorized(normalized):
+            return False
+        allow_downgrade = any(
+            entity_type == "relationship"
+            and usage_type == EpistemicKind.probable_fact.value
+            for entity_type, _entity_id, usage_type in normalized
+        )
+        validated: dict[tuple[str, uuid.UUID], _AuthorizedTurnSource] = {}
+        for entity_type, entity_id, usage_type in normalized:
+            key = (
+                entity_type,
+                entity_id,
+                usage_type,
+                allow_downgrade if entity_type == "fact" else False,
+            )
+            if cache is not None and key in cache:
+                authorized = cache[key]
+            else:
+                authorized = await self._authorize_source(
+                    entity_type,
+                    entity_id,
+                    usage_type,
+                    allow_probable_downgrade=allow_downgrade,
+                )
+                if cache is not None:
+                    cache[key] = authorized
+            if authorized is None:
+                return False
+            validated[(entity_type, entity_id)] = authorized
+        return self._turn_closure_authorized(validated)
 
 
 async def stored_sources_authorized(
@@ -811,14 +1187,7 @@ async def stored_sources_authorized(
     if admission is None:
         return True
     authorizer = _StoredSourceAuthorizer(session, admission)
-    cache: dict[tuple[str, uuid.UUID], bool] = {}
-    for source in sources:
-        key = (source.entity_type, source.entity_id)
-        if key not in cache:
-            cache[key] = await authorizer.source_authorized(source)
-        if not cache[key]:
-            return False
-    return True
+    return await authorizer.turn_sources_authorized(sources)
 
 
 @dataclass(frozen=True)
@@ -1347,6 +1716,54 @@ class ConversationService:
             gap_created=gap_created,
         )
 
+    def _revoked_offer_continuation(
+        self, cited_source_ids: tuple[uuid.UUID, ...]
+    ) -> _Continuation:
+        route = RouteResult(
+            intent=Intent.memory_query,
+            request_class=RequestClass.accepted_offer_memory,
+            subject_origin=SubjectOrigin.inherited,
+            cited_source_ids=cited_source_ids,
+            revalidated_source_ids=(),
+        )
+        context = AnswerContext(
+            intent=Intent.memory_query,
+            request_class=RequestClass.accepted_offer_memory,
+            subject_origin=SubjectOrigin.inherited,
+            cited_source_ids=cited_source_ids,
+            revalidated_source_ids=(),
+        )
+        return _Continuation(
+            route=route,
+            context=_apply_route_descriptor(context, route),
+        )
+
+    def _revoked_fact_continuation(
+        self,
+        cited_source_ids: tuple[uuid.UUID, ...],
+        fact_check: FactContinuationCheck | None,
+    ) -> _Continuation:
+        route = RouteResult(
+            intent=Intent.fact_query,
+            request_class=RequestClass.accepted_offer_fact,
+            subject_origin=SubjectOrigin.inherited,
+            cited_source_ids=cited_source_ids,
+            revalidated_source_ids=(),
+            fact_continuation_check=fact_check,
+        )
+        context = AnswerContext(
+            intent=Intent.fact_query,
+            request_class=RequestClass.accepted_offer_fact,
+            subject_origin=SubjectOrigin.inherited,
+            cited_source_ids=cited_source_ids,
+            revalidated_source_ids=(),
+            fact_continuation_check=fact_check,
+        )
+        return _Continuation(
+            route=route,
+            context=_apply_route_descriptor(context, route),
+        )
+
     async def _accepted_offer_continuation(
         self,
         text: str,
@@ -1364,8 +1781,14 @@ class ConversationService:
         """
         if window is None or not self._router.is_continuation_reply(text):
             return None
+        if window.continuity_barrier:
+            return self._revoked_offer_continuation(())
+        # Strict immediate turn: the offer must be the latest persisted turn,
+        # not an older assistant turn hidden behind a trailing user message.
+        if not window.turns or window.turns[-1].speaker != "assistant":
+            return None
         offer_turn = window.latest_assistant_turn
-        if offer_turn is None:
+        if offer_turn is None or offer_turn.message_id != window.turns[-1].message_id:
             return None
         memory_continuation = offer_turn.intent == Intent.memory_query.value and bool(
             offer_turn.sources
@@ -1383,6 +1806,11 @@ class ConversationService:
         sources = offer_turn.sources
         excluded = {source.entity_id for source in sources}
         cited_source_ids = tuple(source.entity_id for source in sources)
+        strict = isinstance(self._admission, EvidenceAdmission)
+        if strict and not await self._source_authorizer.turn_sources_authorized(
+            sources, {}
+        ):
+            return self._revoked_offer_continuation(cited_source_ids)
 
         memory_ids = [
             source.entity_id for source in sources if source.entity_type == "memory"
@@ -1390,28 +1818,40 @@ class ConversationService:
         if memory_ids:
             memories = []
             filtered = 0
+            memory_invalid = False
             for memory_id in memory_ids:
                 memory = await self._memory_repo.get(memory_id)
                 if memory is None:
+                    memory_invalid = True
                     continue
                 if self._admission is not None and not self._admission.admit_memory(
                     memory
                 ):
                     filtered += 1
+                    memory_invalid = True
                     continue
                 safe, blocked = filter_sensitive_memories([memory])
                 filtered += len(blocked)
+                if blocked or not safe:
+                    memory_invalid = True
                 memories.extend(safe)
+            if strict and (memory_invalid or len(memories) != len(memory_ids)):
+                return self._revoked_offer_continuation(cited_source_ids)
             if memories:
                 if capture is not None:
                     for memory in memories:
                         capture.add_record("memory", memory)
+                revalidated_ids = (
+                    tuple(source.entity_id for source in sources)
+                    if strict
+                    else tuple(memory.id for memory in memories)
+                )
                 route = RouteResult(
                     intent=Intent.memory_query,
                     request_class=RequestClass.accepted_offer_memory,
                     subject_origin=SubjectOrigin.inherited,
                     cited_source_ids=cited_source_ids,
-                    revalidated_source_ids=tuple(memory.id for memory in memories),
+                    revalidated_source_ids=revalidated_ids,
                 )
                 context = self._context_builder.build_from_memories(
                     memories,
@@ -1449,15 +1889,33 @@ class ConversationService:
                 revoked_or_unauthorized_ids=revoked_or_unauthorized_ids,
                 incomplete_source_ids=missing_source_ids,
             )
+            if strict and (not fact_check.is_valid or len(facts) != len(fact_ids)):
+                return self._revoked_fact_continuation(cited_source_ids, fact_check)
             if facts:
                 if capture is not None:
                     for fact in facts:
                         capture.add_record("fact", fact)
-                subject = await self._authorized_person(facts[0].subject_person_id)
+                subject_id = (
+                    fact_check.subject_person_id
+                    if strict
+                    else facts[0].subject_person_id
+                )
+                subject = (
+                    await self._authorized_person(subject_id)
+                    if subject_id is not None
+                    else None
+                )
+                if subject is None and strict:
+                    return self._revoked_fact_continuation(cited_source_ids, fact_check)
                 if subject is not None:
                     if capture is not None:
                         capture.add_person(subject)
                     resolution = Resolution.from_people(subject.display_name, [subject])
+                    revalidated_ids = (
+                        tuple(source.entity_id for source in sources)
+                        if strict
+                        else tuple(fact.id for fact in facts)
+                    )
                     route = RouteResult(
                         intent=Intent.fact_query,
                         term=subject.display_name,
@@ -1467,7 +1925,7 @@ class ConversationService:
                         dialogue_subject_id=fact_check.subject_person_id,
                         claim_subject_id=fact_check.subject_person_id,
                         cited_source_ids=cited_source_ids,
-                        revalidated_source_ids=tuple(fact.id for fact in facts),
+                        revalidated_source_ids=revalidated_ids,
                         fact_continuation_check=fact_check,
                     )
                     context = self._build_person_context(
@@ -1492,11 +1950,22 @@ class ConversationService:
                         resolution=resolution,
                     )
 
-        person_ids = [
-            source.entity_id
-            for source in sources
-            if source.entity_type == "person" and source.usage_type == "subject"
-        ] or [source.entity_id for source in sources if source.entity_type == "person"]
+        if strict:
+            person_ids = [
+                source.entity_id
+                for source in sources
+                if source.entity_type == "person" and source.usage_type == "subject"
+            ]
+            if len(person_ids) != 1:
+                person_ids = []
+        else:
+            person_ids = [
+                source.entity_id
+                for source in sources
+                if source.entity_type == "person" and source.usage_type == "subject"
+            ] or [
+                source.entity_id for source in sources if source.entity_type == "person"
+            ]
         if person_ids:
             person = await self._authorized_person(person_ids[0])
             if person is not None:
@@ -1528,15 +1997,22 @@ class ConversationService:
                     if capture is not None:
                         self._capture_person_data(capture, data)
                     resolution = Resolution.from_people(person.display_name, [person])
+                    revalidated_ids = (
+                        tuple(source.entity_id for source in sources)
+                        if strict
+                        else (person.id,)
+                    )
                     route = RouteResult(
                         intent=Intent.person_query,
                         term=person.display_name,
                         request_class=RequestClass.accepted_offer_person,
+                        person_query_mode=PersonQueryMode.overview,
+                        media_scope=APPROVED_OVERVIEW_MEDIA_SCOPE,
                         subject_origin=SubjectOrigin.inherited,
                         dialogue_subject_id=person.id,
                         claim_subject_id=person.id,
                         cited_source_ids=cited_source_ids,
-                        revalidated_source_ids=(person.id,),
+                        revalidated_source_ids=revalidated_ids,
                         fact_continuation_check=fact_check,
                     )
                     context = self._context_builder.build_from_person_data(
@@ -2688,7 +3164,7 @@ class ConversationService:
                 message=message or "",
                 topics=style.positive_topics,
                 offer_allowed=style.offer_positive_topics,
-                grounded_text=context_topic_grounding(context),
+                grounded_text=contract_topic_grounding(contract),
             )
         ):
             logger.warning(
@@ -2901,34 +3377,39 @@ class ConversationService:
     async def _turn_sources_authorized(
         self,
         sources,
-        cache: dict[tuple[str, uuid.UUID], bool],
+        cache: dict[Any, _AuthorizedTurnSource | None],
     ) -> bool:
-        for source in sources:
-            key = (source.entity_type, source.entity_id)
-            if key not in cache:
-                cache[key] = await self._source_authorized(source)
-            if not cache[key]:
-                return False
-        return True
+        if self._admission is None:
+            return True
+        return await self._source_authorizer.turn_sources_authorized(sources, cache)
 
     async def _revalidate_window(
         self, window: ConversationWindow
     ) -> ConversationWindow:
         if self._admission is None:
             return window
-        cache: dict[tuple[str, uuid.UUID], bool] = {}
+        cache: dict[Any, _AuthorizedTurnSource | None] = {}
         kept: list[TurnSnapshot] = []
+        continuity_barrier = False
         for turn in window.turns:
-            if turn.speaker == "assistant" and not await self._turn_sources_authorized(
-                turn.sources, cache
-            ):
-                if kept and kept[-1].speaker == "user":
-                    kept.pop()
+            if turn.speaker != "assistant":
+                kept.append(turn)
                 continue
-            kept.append(turn)
+            if await self._turn_sources_authorized(turn.sources, cache):
+                kept.append(turn)
+                continuity_barrier = False
+                continue
+            # Barrier: a turn with any invalid/revoked dependency is invalid
+            # as a whole (no partial fragments), its text is never reused, and
+            # all earlier turns are dropped so continuity cannot fall back to
+            # an older subject/candidate/offer. Later turns after the barrier
+            # may establish a fresh chain if they are independently valid.
+            kept = []
+            continuity_barrier = True
         return ConversationWindow(
             conversation_id=window.conversation_id,
             turns=tuple(kept),
+            continuity_barrier=continuity_barrier,
         )
 
     async def _ingest_claims(

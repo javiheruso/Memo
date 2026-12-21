@@ -994,7 +994,12 @@ async def test_accepted_offer_continuations_memory_fact_and_no_data(
     )
     await repository.add_response_sources(
         offer.id,
-        [ResponseSourceRef("memory", memory.id, "memory")],
+        [
+            ResponseSourceRef("person", subject_id, "subject"),
+            ResponseSourceRef("person", friend_id, "related"),
+            ResponseSourceRef("memory", memory.id, "memory"),
+            ResponseSourceRef("source", source_id, "provenance"),
+        ],
     )
     memory_result = await service.handle_user_message(
         "Sí",
@@ -1030,7 +1035,11 @@ async def test_accepted_offer_continuations_memory_fact_and_no_data(
     )
     await repository.add_response_sources(
         offer.id,
-        [ResponseSourceRef("fact", fact.id, "verified_fact")],
+        [
+            ResponseSourceRef("person", subject_id, "subject"),
+            ResponseSourceRef("fact", fact.id, "verified_fact"),
+            ResponseSourceRef("source", source_id, "provenance"),
+        ],
     )
     fact_result = await service.handle_user_message(
         "Cuéntame",

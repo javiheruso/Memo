@@ -22,9 +22,7 @@ from app.domain.enums import Intent
 # A resolved person answer also exposes a single verified subject, so an
 # elliptical fact follow-up may continue from either a person or a fact answer.
 # Ambiguous answers (candidate rows) and unrelated intents never qualify.
-FACT_SUBJECT_INTENTS = frozenset(
-    {Intent.person_query.value, Intent.fact_query.value}
-)
+FACT_SUBJECT_INTENTS = frozenset({Intent.person_query.value, Intent.fact_query.value})
 RESOLVED_PERSON_INTENTS = frozenset(
     {Intent.person_query.value, Intent.fact_query.value}
 )
@@ -61,6 +59,11 @@ class ConversationWindow:
 
     conversation_id: uuid.UUID
     turns: tuple[TurnSnapshot, ...] = field(default_factory=tuple)
+    # Set by protected revalidation when the immediately previous applicable
+    # assistant turn failed dependency validation. Earlier turns are already
+    # truncated; this flag lets the service fail closed instead of treating a
+    # continuation reply as a fresh/unrelated turn.
+    continuity_barrier: bool = False
 
     @property
     def latest_assistant_turn(self) -> TurnSnapshot | None:
