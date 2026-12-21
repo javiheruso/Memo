@@ -27,6 +27,7 @@ invented source claim.
 
 from __future__ import annotations
 
+import unicodedata
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -64,6 +65,9 @@ from app.domain.answer_contract import (
     QueryCopyClass,
     RelatedFactIdentificationPlan,
     RelationalIdentificationDependency,
+    RelationalLinguisticArticle,
+    RelationalLinguisticLexeme,
+    RelationalLinguisticPresentation,
     RelationshipDisplay,
     RelationshipLabelCode,
     RelationshipOwnership,
@@ -112,6 +116,10 @@ from app.retrieval.query_descriptor import (
     RequestClass,
     SubjectOrigin,
     _freeze_unique_strings,
+)
+from app.retrieval.relational_plan import (
+    RelationalPattern,
+    parse_relational_plan,
 )
 from app.retrieval.relevance import (
     RelevanceRequest,
@@ -2352,6 +2360,84 @@ def _relation_label_code(raw_label: Any) -> RelationshipLabelCode | None:
         return _RELATION_LABEL_ALIASES.get(normalized)
 
 
+def _fold_relation_label_text(value: str) -> str:
+    normalized = unicodedata.normalize("NFKD", value.casefold())
+    return "".join(char for char in normalized if not unicodedata.combining(char))
+
+
+_RELATIONAL_REQUEST_CLASSES = frozenset(
+    {
+        RequestClass.relation_person,
+        RequestClass.related_fact,
+        RequestClass.relationship_role,
+    }
+)
+
+
+def _relational_presentation(
+    raw_label: Any,
+    *,
+    semantic_label: RelationshipLabelCode | None,
+    selected_relationship_types: Sequence[RelationshipType],
+) -> RelationalLinguisticPresentation | None:
+    """Build a closed presentation only for compatible oriented evidence.
+
+    The phrase is parsed through the existing closed relational parser
+    vocabulary; no free-form text is accepted. Missing, malformed, tampered or
+    orientation-incompatible phrasing simply omits the optional presentation
+    without changing evidence, sources, dependencies or confidence.
+    """
+    if semantic_label is None or not selected_relationship_types:
+        return None
+    if not isinstance(raw_label, str):
+        return None
+    normalized = raw_label.strip()
+    if not normalized:
+        return None
+    try:
+        plan = parse_relational_plan(f"¿Quién es {normalized} de persona?")
+    except (TypeError, ValueError):
+        return None
+    if plan is None or plan.pattern is not RelationalPattern.relation_person:
+        return None
+    if plan.anchor_term != "persona" or not plan.role_label:
+        return None
+    if _fold_relation_label_text(plan.role_label) != _fold_relation_label_text(
+        normalized
+    ):
+        return None
+    parts = plan.role_label.split()
+    article: RelationalLinguisticArticle | None = None
+    if len(parts) == 2 and parts[0] in {"el", "la", "los", "las"}:
+        article = RelationalLinguisticArticle(parts[0])
+        lexeme_text = parts[1]
+    elif len(parts) == 1:
+        lexeme_text = parts[0]
+    else:
+        return None
+    try:
+        presentation = RelationalLinguisticPresentation.from_lexeme(
+            RelationalLinguisticLexeme(lexeme_text),
+            label_code=semantic_label,
+            article=article,
+        )
+        plan_types = tuple(
+            RelationshipType(value) for value in plan.target_relationship_types
+        )
+        if any(
+            not presentation.supports_relationship_type(value) for value in plan_types
+        ):
+            return None
+        if any(
+            not presentation.supports_relationship_type(value)
+            for value in selected_relationship_types
+        ):
+            return None
+        return presentation
+    except (TypeError, ValueError):
+        return None
+
+
 def _build_copy_inputs(
     build_input: AnswerContractBuildInput,
     *,
@@ -2359,6 +2445,7 @@ def _build_copy_inputs(
     reason: AnswerReason,
     request_class: RequestClass | None,
     retained_subject: bool = False,
+    selected_relationship_types: Sequence[RelationshipType] = (),
 ) -> ContractCopyInputs:
     context = build_input.context
     _validate_decision_copy_hints(build_input, decision=decision, reason=reason)
@@ -2367,12 +2454,23 @@ def _build_copy_inputs(
         build_input.relationship_role or context.relationship_role
     )
     relation_label = _relation_label_code(context.relation_label)
+    presentation = (
+        _relational_presentation(
+            context.relation_label,
+            semantic_label=relation_label,
+            selected_relationship_types=selected_relationship_types,
+        )
+        if decision is AnswerDecision.grounded
+        and request_class in _RELATIONAL_REQUEST_CLASSES
+        else None
+    )
     if decision is AnswerDecision.grounded:
         return ContractCopyInputs(
             query_class=_grounded_query_class(request_class, context),
             follow_up_topic=follow_up,
             relationship_role=role,
             relationship_label=relation_label,
+            relational_presentation=presentation,
         )
     if decision is AnswerDecision.abstain:
         variant = build_input.abstain_variant or _default_abstain_variant(
@@ -2643,6 +2741,18 @@ def _build_evidence_contract(
             units=units_tuple,
             dependencies=dependencies,
         )
+        selected_oriented_types: list[RelationshipType] = []
+        for unit in units_tuple:
+            if unit.kind is EvidenceKind.relationship and isinstance(
+                unit.ownership, RelationshipOwnership
+            ):
+                selected_oriented_types.append(
+                    unit.ownership.oriented_relationship_type
+                )
+        for dependency in identification_dependencies:
+            selected_oriented_types.append(
+                dependency.ownership.oriented_relationship_type
+            )
         return AnswerContract(
             decision=AnswerDecision.grounded,
             reason=reason,
@@ -2655,6 +2765,7 @@ def _build_evidence_contract(
                 decision=AnswerDecision.grounded,
                 reason=reason,
                 request_class=request_class,
+                selected_relationship_types=tuple(selected_oriented_types),
             ),
             audit=audits,
             identification_dependencies=identification_dependencies,

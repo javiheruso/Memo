@@ -340,6 +340,421 @@ class RelationshipRoleCode(StrEnum):
         return None
 
 
+class RelationalLinguisticArticle(StrEnum):
+    """Closed Spanish article vocabulary captured by the relational parser."""
+
+    el = "el"
+    la = "la"
+    los = "los"
+    las = "las"
+
+
+class RelationalLinguisticLexeme(StrEnum):
+    """Closed Spanish relation lexeme vocabulary from ``relational_plan``.
+
+    Values are the canonical parser labels. Accentless ``conyuge`` variants are
+    accepted as aliases without introducing free-form text.
+    """
+
+    hijo = "hijo"
+    hija = "hija"
+    hijos = "hijos"
+    hijas = "hijas"
+    progenitor = "progenitor"
+    progenitora = "progenitora"
+    madre = "madre"
+    padre = "padre"
+    madres = "madres"
+    padres = "padres"
+    abuelo = "abuelo"
+    abuela = "abuela"
+    abuelos = "abuelos"
+    abuelas = "abuelas"
+    nieto = "nieto"
+    nieta = "nieta"
+    nietos = "nietos"
+    nietas = "nietas"
+    hermano = "hermano"
+    hermana = "hermana"
+    hermanos = "hermanos"
+    hermanas = "hermanas"
+    esposo = "esposo"
+    esposa = "esposa"
+    marido = "marido"
+    mujer = "mujer"
+    conyuge = "cónyuge"
+    conyuges = "cónyuges"
+    pareja = "pareja"
+    parejas = "parejas"
+    amigo = "amigo"
+    amiga = "amiga"
+    amigos = "amigos"
+    amigas = "amigas"
+
+    @classmethod
+    def _missing_(cls, value: object) -> RelationalLinguisticLexeme | None:
+        if not isinstance(value, str):
+            return None
+        normalized = value.strip().lower()
+        aliases = {
+            "conyuge": cls.conyuge,
+            "conyuges": cls.conyuges,
+        }
+        return aliases.get(normalized)
+
+
+class RelationalLinguisticGender(StrEnum):
+    """Grammatical gender of the closed relation lexeme (not person gender)."""
+
+    masculine = "masculine"
+    feminine = "feminine"
+    common = "common"
+
+
+class RelationalLinguisticNumber(StrEnum):
+    """Grammatical number of the closed relation lexeme."""
+
+    singular = "singular"
+    plural = "plural"
+
+
+_RELATIONAL_ARTICLE_SPECS: Mapping[
+    RelationalLinguisticArticle,
+    tuple[RelationalLinguisticGender, RelationalLinguisticNumber],
+] = MappingProxyType(
+    {
+        RelationalLinguisticArticle.el: (
+            RelationalLinguisticGender.masculine,
+            RelationalLinguisticNumber.singular,
+        ),
+        RelationalLinguisticArticle.la: (
+            RelationalLinguisticGender.feminine,
+            RelationalLinguisticNumber.singular,
+        ),
+        RelationalLinguisticArticle.los: (
+            RelationalLinguisticGender.masculine,
+            RelationalLinguisticNumber.plural,
+        ),
+        RelationalLinguisticArticle.las: (
+            RelationalLinguisticGender.feminine,
+            RelationalLinguisticNumber.plural,
+        ),
+    }
+)
+
+_RELATIONAL_LEXEME_SPECS: Mapping[
+    RelationalLinguisticLexeme,
+    tuple[
+        RelationalLinguisticGender,
+        RelationalLinguisticNumber,
+        tuple[RelationshipLabelCode, ...],
+    ],
+] = MappingProxyType(
+    {
+        RelationalLinguisticLexeme.hijo: (
+            RelationalLinguisticGender.masculine,
+            RelationalLinguisticNumber.singular,
+            (RelationshipLabelCode.child_of,),
+        ),
+        RelationalLinguisticLexeme.hija: (
+            RelationalLinguisticGender.feminine,
+            RelationalLinguisticNumber.singular,
+            (RelationshipLabelCode.child_of,),
+        ),
+        RelationalLinguisticLexeme.hijos: (
+            RelationalLinguisticGender.masculine,
+            RelationalLinguisticNumber.plural,
+            (RelationshipLabelCode.child_of,),
+        ),
+        RelationalLinguisticLexeme.hijas: (
+            RelationalLinguisticGender.feminine,
+            RelationalLinguisticNumber.plural,
+            (RelationshipLabelCode.child_of,),
+        ),
+        RelationalLinguisticLexeme.progenitor: (
+            RelationalLinguisticGender.masculine,
+            RelationalLinguisticNumber.singular,
+            (RelationshipLabelCode.parent_of,),
+        ),
+        RelationalLinguisticLexeme.progenitora: (
+            RelationalLinguisticGender.feminine,
+            RelationalLinguisticNumber.singular,
+            (RelationshipLabelCode.parent_of,),
+        ),
+        RelationalLinguisticLexeme.madre: (
+            RelationalLinguisticGender.feminine,
+            RelationalLinguisticNumber.singular,
+            (RelationshipLabelCode.parent_of,),
+        ),
+        RelationalLinguisticLexeme.padre: (
+            RelationalLinguisticGender.masculine,
+            RelationalLinguisticNumber.singular,
+            (RelationshipLabelCode.parent_of,),
+        ),
+        RelationalLinguisticLexeme.madres: (
+            RelationalLinguisticGender.feminine,
+            RelationalLinguisticNumber.plural,
+            (RelationshipLabelCode.parent_of,),
+        ),
+        RelationalLinguisticLexeme.padres: (
+            RelationalLinguisticGender.masculine,
+            RelationalLinguisticNumber.plural,
+            (RelationshipLabelCode.parent_of,),
+        ),
+        RelationalLinguisticLexeme.abuelo: (
+            RelationalLinguisticGender.masculine,
+            RelationalLinguisticNumber.singular,
+            (RelationshipLabelCode.grandparent_of,),
+        ),
+        RelationalLinguisticLexeme.abuela: (
+            RelationalLinguisticGender.feminine,
+            RelationalLinguisticNumber.singular,
+            (RelationshipLabelCode.grandparent_of,),
+        ),
+        RelationalLinguisticLexeme.abuelos: (
+            RelationalLinguisticGender.masculine,
+            RelationalLinguisticNumber.plural,
+            (RelationshipLabelCode.grandparent_of,),
+        ),
+        RelationalLinguisticLexeme.abuelas: (
+            RelationalLinguisticGender.feminine,
+            RelationalLinguisticNumber.plural,
+            (RelationshipLabelCode.grandparent_of,),
+        ),
+        RelationalLinguisticLexeme.nieto: (
+            RelationalLinguisticGender.masculine,
+            RelationalLinguisticNumber.singular,
+            (RelationshipLabelCode.grandchild_of,),
+        ),
+        RelationalLinguisticLexeme.nieta: (
+            RelationalLinguisticGender.feminine,
+            RelationalLinguisticNumber.singular,
+            (RelationshipLabelCode.grandchild_of,),
+        ),
+        RelationalLinguisticLexeme.nietos: (
+            RelationalLinguisticGender.masculine,
+            RelationalLinguisticNumber.plural,
+            (RelationshipLabelCode.grandchild_of,),
+        ),
+        RelationalLinguisticLexeme.nietas: (
+            RelationalLinguisticGender.feminine,
+            RelationalLinguisticNumber.plural,
+            (RelationshipLabelCode.grandchild_of,),
+        ),
+        RelationalLinguisticLexeme.hermano: (
+            RelationalLinguisticGender.masculine,
+            RelationalLinguisticNumber.singular,
+            (RelationshipLabelCode.sibling_of,),
+        ),
+        RelationalLinguisticLexeme.hermana: (
+            RelationalLinguisticGender.feminine,
+            RelationalLinguisticNumber.singular,
+            (RelationshipLabelCode.sibling_of,),
+        ),
+        RelationalLinguisticLexeme.hermanos: (
+            RelationalLinguisticGender.masculine,
+            RelationalLinguisticNumber.plural,
+            (RelationshipLabelCode.sibling_of,),
+        ),
+        RelationalLinguisticLexeme.hermanas: (
+            RelationalLinguisticGender.feminine,
+            RelationalLinguisticNumber.plural,
+            (RelationshipLabelCode.sibling_of,),
+        ),
+        RelationalLinguisticLexeme.esposo: (
+            RelationalLinguisticGender.masculine,
+            RelationalLinguisticNumber.singular,
+            (RelationshipLabelCode.spouse_of,),
+        ),
+        RelationalLinguisticLexeme.esposa: (
+            RelationalLinguisticGender.feminine,
+            RelationalLinguisticNumber.singular,
+            (RelationshipLabelCode.spouse_of,),
+        ),
+        RelationalLinguisticLexeme.marido: (
+            RelationalLinguisticGender.masculine,
+            RelationalLinguisticNumber.singular,
+            (RelationshipLabelCode.spouse_of,),
+        ),
+        RelationalLinguisticLexeme.mujer: (
+            RelationalLinguisticGender.feminine,
+            RelationalLinguisticNumber.singular,
+            (RelationshipLabelCode.spouse_of,),
+        ),
+        RelationalLinguisticLexeme.conyuge: (
+            RelationalLinguisticGender.common,
+            RelationalLinguisticNumber.singular,
+            (RelationshipLabelCode.spouse_of,),
+        ),
+        RelationalLinguisticLexeme.conyuges: (
+            RelationalLinguisticGender.common,
+            RelationalLinguisticNumber.plural,
+            (RelationshipLabelCode.spouse_of,),
+        ),
+        RelationalLinguisticLexeme.pareja: (
+            RelationalLinguisticGender.feminine,
+            RelationalLinguisticNumber.singular,
+            (
+                RelationshipLabelCode.spouse_of,
+                RelationshipLabelCode.partner_of,
+            ),
+        ),
+        RelationalLinguisticLexeme.parejas: (
+            RelationalLinguisticGender.feminine,
+            RelationalLinguisticNumber.plural,
+            (
+                RelationshipLabelCode.spouse_of,
+                RelationshipLabelCode.partner_of,
+            ),
+        ),
+        RelationalLinguisticLexeme.amigo: (
+            RelationalLinguisticGender.masculine,
+            RelationalLinguisticNumber.singular,
+            (RelationshipLabelCode.friend_of,),
+        ),
+        RelationalLinguisticLexeme.amiga: (
+            RelationalLinguisticGender.feminine,
+            RelationalLinguisticNumber.singular,
+            (RelationshipLabelCode.friend_of,),
+        ),
+        RelationalLinguisticLexeme.amigos: (
+            RelationalLinguisticGender.masculine,
+            RelationalLinguisticNumber.plural,
+            (RelationshipLabelCode.friend_of,),
+        ),
+        RelationalLinguisticLexeme.amigas: (
+            RelationalLinguisticGender.feminine,
+            RelationalLinguisticNumber.plural,
+            (RelationshipLabelCode.friend_of,),
+        ),
+    }
+)
+
+
+@dataclass(frozen=True, slots=True)
+class RelationalLinguisticPresentation:
+    """Closed, copy-only Spanish relational phrasing from authorized parsers.
+
+    The representation preserves only the grammatical surface form of a
+    relational query (optional article, closed lexeme, grammatical gender and
+    number) plus the semantic ``RelationshipLabelCode`` it presents. It is
+    presentation data, never evidence: it carries no person ids, names,
+    endpoints, provenance or confidence, and it cannot infer a person's gender
+    from a name or turn a user presupposition into a verified fact.
+    """
+
+    label_code: RelationshipLabelCode
+    lexeme: RelationalLinguisticLexeme
+    grammatical_gender: RelationalLinguisticGender
+    grammatical_number: RelationalLinguisticNumber
+    article: RelationalLinguisticArticle | None = None
+
+    def __post_init__(self) -> None:
+        if isinstance(self.label_code, RelationshipType):
+            label_code = RelationshipLabelCode(self.label_code.value)
+        else:
+            label_code = _coerce_enum(
+                RelationshipLabelCode, self.label_code, "label_code"
+            )
+        if label_code is RelationshipLabelCode.other:
+            raise AnswerContractError(
+                "relational linguistic presentation cannot use semantic label other"
+            )
+        object.__setattr__(self, "label_code", label_code)
+
+        lexeme = _coerce_enum(RelationalLinguisticLexeme, self.lexeme, "lexeme")
+        object.__setattr__(self, "lexeme", lexeme)
+        gender = _coerce_enum(
+            RelationalLinguisticGender,
+            self.grammatical_gender,
+            "grammatical_gender",
+        )
+        object.__setattr__(self, "grammatical_gender", gender)
+        number = _coerce_enum(
+            RelationalLinguisticNumber,
+            self.grammatical_number,
+            "grammatical_number",
+        )
+        object.__setattr__(self, "grammatical_number", number)
+
+        expected_gender, expected_number, compatible_labels = _RELATIONAL_LEXEME_SPECS[
+            lexeme
+        ]
+        if gender is not expected_gender:
+            raise AnswerContractError(
+                "relational linguistic presentation grammatical_gender "
+                "does not match the closed lexeme vocabulary"
+            )
+        if number is not expected_number:
+            raise AnswerContractError(
+                "relational linguistic presentation grammatical_number "
+                "does not match the closed lexeme vocabulary"
+            )
+        if label_code not in compatible_labels:
+            raise AnswerContractError(
+                "relational linguistic presentation label_code is incompatible "
+                "with the closed lexeme vocabulary"
+            )
+
+        if self.article is not None:
+            article = _coerce_enum(RelationalLinguisticArticle, self.article, "article")
+            object.__setattr__(self, "article", article)
+            article_gender, article_number = _RELATIONAL_ARTICLE_SPECS[article]
+            if article_number is not number:
+                raise AnswerContractError(
+                    "relational linguistic presentation article number "
+                    "must match the lexeme number"
+                )
+            if (
+                expected_gender is not RelationalLinguisticGender.common
+                and article_gender is not expected_gender
+            ):
+                raise AnswerContractError(
+                    "relational linguistic presentation article gender "
+                    "must match the lexeme grammatical gender"
+                )
+
+    @classmethod
+    def from_lexeme(
+        cls,
+        lexeme: RelationalLinguisticLexeme | str,
+        *,
+        label_code: RelationshipLabelCode | RelationshipType | str,
+        article: RelationalLinguisticArticle | str | None = None,
+    ) -> RelationalLinguisticPresentation:
+        """Build a presentation from the closed lexeme metadata table."""
+        normalized_lexeme = _coerce_enum(RelationalLinguisticLexeme, lexeme, "lexeme")
+        gender, number, _ = _RELATIONAL_LEXEME_SPECS[normalized_lexeme]
+        return cls(
+            label_code=label_code,
+            lexeme=normalized_lexeme,
+            grammatical_gender=gender,
+            grammatical_number=number,
+            article=article,
+        )
+
+    @property
+    def compatible_label_codes(self) -> tuple[RelationshipLabelCode, ...]:
+        return _RELATIONAL_LEXEME_SPECS[self.lexeme][2]
+
+    @property
+    def compatible_relationship_types(self) -> tuple[RelationshipType, ...]:
+        return tuple(
+            RelationshipType(code.value) for code in self.compatible_label_codes
+        )
+
+    def supports_relationship_type(
+        self, relationship_type: RelationshipType | RelationshipLabelCode | str
+    ) -> bool:
+        if isinstance(relationship_type, (RelationshipLabelCode, RelationshipType)):
+            value = relationship_type.value
+        elif isinstance(relationship_type, str):
+            value = relationship_type
+        else:
+            return False
+        return value in {code.value for code in self.compatible_label_codes}
+
+
 class SocialCopyVariant(StrEnum):
     """Closed social/non-personal copy variants."""
 
@@ -1824,6 +2239,7 @@ class ContractCopyInputs:
     positive_topic_label: str | None = None
     sensitive_variant: SensitiveCopyVariant | None = None
     abstain_variant: AbstainCopyVariant | None = None
+    relational_presentation: RelationalLinguisticPresentation | None = None
 
     def __post_init__(self) -> None:
         enum_fields = (
@@ -1873,6 +2289,29 @@ class ContractCopyInputs:
                     "relationship_label",
                 )
             object.__setattr__(self, "relationship_label", label_value)
+        if self.relational_presentation is not None:
+            if not isinstance(
+                self.relational_presentation, RelationalLinguisticPresentation
+            ):
+                raise AnswerContractError(
+                    "relational_presentation must be a "
+                    "RelationalLinguisticPresentation value"
+                )
+            if (
+                self.relationship_label is not None
+                and self.relational_presentation.label_code
+                is not self.relationship_label
+            ):
+                raise AnswerContractError(
+                    "relationship_label must match the relational presentation "
+                    "semantic label code"
+                )
+            if self.relationship_label is None:
+                object.__setattr__(
+                    self,
+                    "relationship_label",
+                    self.relational_presentation.label_code,
+                )
         route_term = _require_optional_bounded_copy_text(self.route_term, "route_term")
         object.__setattr__(self, "route_term", route_term)
         positive_topic = _require_optional_bounded_copy_text(
@@ -2037,6 +2476,12 @@ class AnswerContract:
             units=units,
             identification_dependencies=identification_dependencies,
         )
+        self._validate_relational_presentation(
+            decision=self.decision,
+            copy_inputs=self.copy_inputs,
+            units=units,
+            identification_dependencies=identification_dependencies,
+        )
         self._validate_dialogue_subject_dependency_roles(
             dependencies, self.dialogue_subject
         )
@@ -2152,6 +2597,46 @@ class AnswerContract:
             raise AnswerContractError(
                 "clarification copy variants require the clarify decision"
             )
+
+    @staticmethod
+    def _validate_relational_presentation(
+        *,
+        decision: AnswerDecision,
+        copy_inputs: ContractCopyInputs,
+        units: tuple[EvidenceUnit, ...],
+        identification_dependencies: tuple[RelationalIdentificationDependency, ...],
+    ) -> None:
+        presentation = copy_inputs.relational_presentation
+        if presentation is None:
+            return
+        if decision is not AnswerDecision.grounded:
+            raise AnswerContractError(
+                "relational linguistic presentation requires a grounded "
+                "relationship answer"
+            )
+        oriented_types: list[RelationshipType] = []
+        for unit in units:
+            if unit.kind is not EvidenceKind.relationship:
+                continue
+            if not isinstance(unit.ownership, RelationshipOwnership):
+                raise AnswerContractError(
+                    "relational linguistic presentation requires relationship "
+                    "ownership for relationship units"
+                )
+            oriented_types.append(unit.ownership.oriented_relationship_type)
+        for dependency in identification_dependencies:
+            oriented_types.append(dependency.ownership.oriented_relationship_type)
+        if not oriented_types:
+            raise AnswerContractError(
+                "relational linguistic presentation requires oriented "
+                "relationship evidence"
+            )
+        for oriented_type in oriented_types:
+            if not presentation.supports_relationship_type(oriented_type):
+                raise AnswerContractError(
+                    "relational linguistic presentation is incompatible with "
+                    "the oriented relationship type"
+                )
 
     @staticmethod
     def _validate_identification_dependencies(
@@ -2740,6 +3225,11 @@ __all__ = [
     "QueryCopyClass",
     "RelatedFactIdentificationPlan",
     "RelationalIdentificationDependency",
+    "RelationalLinguisticArticle",
+    "RelationalLinguisticGender",
+    "RelationalLinguisticLexeme",
+    "RelationalLinguisticNumber",
+    "RelationalLinguisticPresentation",
     "RelationshipDisplay",
     "RelationshipLabelCode",
     "RelationshipOwnership",
