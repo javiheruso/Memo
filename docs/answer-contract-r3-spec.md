@@ -820,3 +820,208 @@ The original R3.1–R3.5 criteria above remain historical R2 text; for future im
 - Safe recovery of generic semantic-memory recall is planned R3.6 debt only. R2.1 approves no model, embedding threshold, reranker, classifier, retrieval implementation, or new semantic strategy for it. Any R3.6 work requires a separate specification revision and explicit approval; the three temporary `indeterminate_relevance` abstentions remain in force until then.
 
 **End of R2.1 amendment. No behavior is implemented by this document; R3.3 remains blocked pending the required R3.1/R3.2 implementation and R1 isolation gate.**
+
+---
+
+# R2.2 Amendment — safe semantic-memory recovery (R3.6)
+
+Status: **proposed specification amendment only for analysis/specification at HEAD `1d185d`.** No implementation, tests, corpus, models, providers, database, migration, configuration, dependency, commit, or push is authorized or made by this amendment. Local working-tree changes (`app/llm/deterministic.py`, `app/llm/prompt_builder.py`, `recursos/`) are preserved and not touched. This amendment is written in English, is identifiable as **R2.2**, and supersedes only the R2.1 clauses explicitly listed in section 1; all other R2/R2.1 text and all R3.1–R3.5 security invariants remain binding.
+
+## 1. Scope, superseded clauses, and security boundary
+
+R2.2 specifies the narrow safe recovery of generic semantic-memory recall registered as R3.6 debt in R2.1 section 6.4. It defines a deterministic relevance gate over already-retrieved semantic memory candidates and a minimal typed query descriptor. It does **not** approve a semantic relevance model, embedding threshold, reranker, classifier, provider, new retrieval pipeline, new schema, curated thematic taxonomy, or corpus-specific vocabulary.
+
+Superseded or clarified R2.1 clauses:
+
+| R2.1 clause | R2.2 clarification |
+|---|---|
+| 4.7b "Positive deterministic signal: none currently approved" | A validated `RequestClass.memory_recall` request carrying a closed `MemoryRecallQueryDescriptor` may become `relevant` **only** through the deterministic gate in section 3. Semantic score/rank remains candidate ordering only and is never relevance authority. Requests without a valid descriptor remain `indeterminate` (preserving the existing R3.2a test behavior). |
+| 4.7b "all generic semantic recall candidates are indeterminate" | Candidates are classified individually by the deterministic gate. Relevant-only, unique, fully validated candidates may become grounded memory units; every other candidate remains `indeterminate` or `irrelevant` as section 3 specifies. Zero relevant or multiple relevant candidates still fail closed to typed abstention with no sources. |
+| 5 "only currently approved deterministic memory relevance signals" | Additive third signal: a validated `memory_recall` descriptor satisfied in full against the original memory record under section 3. The existing `memory_participant_activity` and accepted-offer/continuation signals are unchanged. |
+| 6.2 item 3 and 6.4 temporary abstentions | The three temporary semantic-memory abstentions are replaced by the exact recoveries and deltas in section 7. Historical B3.2 corpus/results remain unmodified by this document. |
+| 6.4 R3.6 planned debt only | R3.6 is now specified at the analysis level; no implementation is authorized or performed by this amendment. |
+| R3.1 record-level ownership validation | Narrow amendment for section 4: a grounded `memory_recall` contract with `dialogue_subject=None` and `claim_subject_id=None` may contain a record-level memory unit whose complete original `MemoryPerson` ownership has **at least one** participant. This is required for a memory with one stored participant (for example the dancing memory) quoted at record level. Facts/relationships still require a claim subject; events/media retain their existing multi-participant record-level restriction; no exclusive person attribution is permitted. |
+
+Security preserved without relaxation:
+
+- Semantic retrieval candidate generation remains existing `SemanticRetriever` behavior (authorized/admitted/low-sensitivity filters, positive-score candidate filter, rank/limit). No threshold, score, rank, association, authorization, or retrieval origin alone is relevance.
+- Deterministic relevance, original-record ownership/status/provenance/sensitivity, admission, and source derivation remain authoritative. Model/provider output, raw history, user message, and provisional referents never become evidence or sources.
+- R3.1–R3.5 invariants remain: immutable closed contract, code-built decisions, original-record ownership, three-state relevance, source truth, dependency closure/revocation, typed abstention, contract-only fallback isolation, sensitive/pending/high-sensitivity withholding, injection/output guards, no user-claim promotion, and no free generation. Constrained rewrite remains experimental/draft-only and is not enabled for memory-recall answers.
+- Any implementation/verification remains gated by R1 isolation validation before app/Alembic imports and before any DB/model/runtime access.
+
+## 2. Candidate generation plus deterministic relevance gate
+
+The architecture is deliberately split: **semantic retrieval proposes candidates; a deterministic gate proves or rejects relevance.**
+
+1. **Candidate generation (existing, unchanged).** `SemanticRetriever.search` remains the sole semantic candidate generator used by the existing `Intent.memory_query` path. Its embedder, admission/authorization/scope filters, sensitivity filtering, status filters, positive-score filter, rank order, and limits are not changed. A positive semantic score or high rank is not evidence, not a relevance signal, and never appears as a relevance reason. If the deterministically matching memory is not among the returned authorized semantic candidates, the turn abstains; the gate does not perform a new repository scan, add queries, or invoke another retriever.
+2. **Typed request descriptor.** Before contract construction, the memory-recall branch derives one immutable closed `MemoryRecallQueryDescriptor` from the user request using the pure deterministic parser and existing resolver/admission only. The descriptor is non-evidence metadata; it is carried additively through existing `RouteResult` → `AnswerContext` → `RelevanceRequest` plumbing (same propagation pattern as R3.2a). It never enters units, sources, dependencies, copy text, or factual claims, and raw user message/history is never stored as evidence. Missing, malformed, or unpropagated descriptor fails closed.
+3. **Original-record evaluation.** The gate evaluates each already-retrieved candidate against its original `Memory` record and existing ownership/admission metadata. The builder already receives original records via `ContractEvidenceRecord`; to keep the pure relevance module free of I/O, additive immutable relevance metadata from the original memory (`approx_period_text`, `place_text`) may be carried on `MemoryItem` and validated against the original record at builder validation (same additive pattern as R3.1/R3.2 ownership metadata).
+4. **Gate decision per candidate.** Each candidate receives exactly one `relevant` / `irrelevant` / `indeterminate` state. Only `relevant` candidates can be selected; selection requires **exactly one** relevant candidate. Zero relevant candidates produce typed abstention (`no_data` when no admissible candidate existed; `indeterminate_relevance` when admitted candidates existed but none passed the gate). More than one relevant candidate is ambiguous and fails closed to typed abstention (`indeterminate_relevance`), never an arbitrary pick, first-ranked item, or score tie-break.
+
+### 2.1 Closed query descriptor
+
+`MemoryRecallQueryDescriptor` is a frozen/slotted value with immutable tuple fields (exact names are illustrative; semantics normative):
+
+| Field | Meaning / validation |
+|---|---|
+| `content_terms` | Ordered normalized **non-participant** content tokens extracted from the recall request after stripping closed recall framing, function words, and explicit resolved participant mention terms. Empty terms or frame-only requests fail closed. |
+| `explicit_participant_ids` | Ordered resolved, authorized `Person` ids for explicit person mentions in the request. Resolution uses the existing entity resolver/admission and explicit mention grammar described in 2.3. Ambiguous, unauthorized, or unresolved proper-name mentions fail closed. |
+| `negated` | True when the request contains an existing supported negation token (`_NEGATION` class) inside the recall content; negation fails closed. |
+| `temporal_terms` / `spatial_terms` | Ordered normalized tokens for recognized explicit temporal (year/decade/closed period expression) and spatial (`en …`) constraints; evaluated against original record fields/full text under 2.4. |
+| `unsupported_or_ambiguous` | Closed flag/reason when the request contains an unsupported temporal/spatial construction, unresolved place constraint, or other ambiguity that prevents safe evaluation; fails closed. |
+
+The descriptor extraction reuses the existing lexical utilities from `activity_tokens` (`_fold`, token regex, `_ACTIVITY_STOPWORDS`, `_stem`/suffixes) by extracting them into one shared pure helper (no duplicate stemmer/tokenizer). Closed additions are limited to recall-framing phrases already recognized by the router (`_MEMORY_MARKERS` and personal-knowledge phrases where applicable) and a closed list of Spanish/English function/discourse words (articles, pronouns, prepositions, conjunctions, demonstratives, question words, auxiliary/recall verbs). No thematic words, corpus words, person names, place gazetteer, or synonym dictionary may be added.
+
+### 2.2 Conservative Spanish activity/content normalization
+
+- Casefold, NFKD accent fold, tokenize `[a-z0-9]+`, remove the existing closed stopword set plus the closed recall-frame/function-word extension, then apply the existing suffix/stem rules. Spanish inflection handled by the existing stemmer (for example verb/noun/participle forms) is permitted; synonym or thematic expansion is not.
+- The original memory haystack is the normalized concatenation of original `title`, `narrative`, `approx_period_text`, and `place_text`. Every query `content_term` must appear in that haystack (full conservative subset, never partial).
+- At least one `content_term` must be a non-participant content term; explicit participant names alone can never make a memory relevant (no relevance by person association).
+- Negation check reuses `_has_negation`/`_NEGATION` over the request and candidate memory full text (title+narrative and metadata if text). Negated query or negated memory text is `indeterminate`, never relevant.
+- Partial overlap (some but not all query content terms present), synonym/paraphrase outside the normalization, unsupported morphology, or semantic-only similarity without a full content match is `indeterminate`, never relevant.
+- Ambiguity: frame-only/empty content terms, more than one candidate satisfying all conditions, unresolved/ambiguous participant resolution, or conflicting/unsupported temporal/spatial constraints fail closed to typed abstention with no sources. Clarification is not repurposed for memory candidates; clarify candidates remain person-only per R2.1.
+
+### 2.3 Explicit resolved participant checks against original records
+
+- Explicit person mentions are extracted by a closed, conservative grammar around participant cues (`con`, `junto a`, `con la/el …`, capitalized proper-name spans) and resolved through the existing entity resolver with the current admission authorization. Resolution must be unique and authorized; ambiguous (two Pacos), not-found proper-name, unauthorized, or unknown-person mentions fail closed (`indeterminate`/abstain) rather than silently dropping the constraint. Lowercase non-name content after a cue that does not resolve is treated as content only; it can still fail the full content subset.
+- Every resolved explicit participant id must be an original `MemoryPerson` participant of the candidate memory (compare person ids in the raw original ownership, preserving complete participant set/roles). Names appearing only in the narrative, in `AnswerContext.person`, or in another memory's participants never satisfy this check. A resolved participant absent from the candidate's original participants makes that candidate `irrelevant`/excluded (wrong participant).
+- The explicit participant set is a constraint, never a positive relevance signal by itself. The candidate's complete original participant ownership is preserved in the unit/dependencies; no forced unique owner and no single-person attribution is invented for a record-level quote.
+
+### 2.4 Temporal and spatial constraints
+
+- Recognized temporal cues (closed four-digit year, Spanish/English decade/number-word period phrase already in the stored vocabulary, explicit `años …`) are normalized and must be present in the original record's normalized `approx_period_text` or full record text. If the request contains a recognized temporal constraint and the record has no matching stored temporal support, the candidate is not relevant (`indeterminate` if metadata is absent/unverifiable, `irrelevant` for explicit mismatch).
+- Recognized spatial cue phrases (`en …` excluding time phrases) are normalized and must be present in the original record's normalized `place_text`, `title`, or `narrative` (a narrative location must not be rejected merely because `place_text` is a different stored value; for example a narrative venue phrase is valid content). Explicit mismatch is `irrelevant`; absent/unverifiable stored support for an explicit spatial constraint is `indeterminate`.
+- Relative/underspecified time expressions (`recientemente`, `hace poco`, etc.) or ambiguous place expressions that cannot be verified from the record fail closed via `unsupported_or_ambiguous`; no code-clock inference or invented date/place matching is added.
+
+### 2.5 Full-memory eligibility conditions
+
+Before content matching can make a candidate relevant, it must satisfy all existing full-record conditions from R3.1/R3.2: item epistemic `memory`; admissible status (`consolidated` or `recurring`); `candidate`/`archived` excluded as `irrelevant`; low sensitivity admitted (`irrelevant` for high sensitivity); stored provenance `source_id`/`source_type` present (`indeterminate` when missing); complete non-empty original `MemoryPerson` participant ownership with authorized participants; original record matches item metadata (`id`, `title`, `narrative`, additive `approx_period_text`/`place_text`); fresh authorization/admission passes. Missing status/ownership/provenance or metadata mismatch fails closed as `indeterminate`. Candidate/archived status, high sensitivity, unauthorized scope, or explicit wrong participant is `irrelevant`/excluded. Excluded or indeterminate candidates remain non-citable audit metadata only and never text/sources.
+
+### 2.6 Existing `semantic_only` flag compatibility
+
+`semantic_only` continues to describe semantic retrieval origin and continues to suppress relevance for every non-memory-recall request class and for stray semantic/activity fields. For `RequestClass.memory_recall`, it no longer blanket-vetoes a candidate when, and only when, a validated `MemoryRecallQueryDescriptor` is present and the section 2 gate proves relevance; its similarity score/rank is still ignored as authority. Without a descriptor, or with malformed/stray semantics, the legacy fail-closed `indeterminate` behavior and existing R3.2a tests are preserved.
+
+## 3. Design options: cost, complexity, and tradeoffs
+
+| Option | Benefit | Cost / complexity | Decision |
+|---|---|---|---|
+| **Deterministic lexical full-content gate** reusing existing normalization plus explicit participant/ownership and temporal/spatial checks over original records | No model/threshold/dependency/schema; deterministic, auditable, corpus-independent; recovers natural and in-normalization queries with clear fail-closed boundaries | Requires careful stopword/framing handling and original-record metadata; misses synonyms/out-of-vocabulary paraphrases and must abstain | **Recommended** core signal |
+| **Typed immutable `memory_recall` query descriptor** propagated through existing route/context/relevance descriptors | Builder/fallback never need raw message/history; explicit fail-closed ambiguity/negation flags; testable and compatible with R3.2a propagation | Additive types and small propagation changes; descriptor construction/resolution cost; must avoid duplicating routing | **Recommended** minimal transport |
+| **Controlled activity vocabulary/variants** (curated verb/noun maps) | Could cover a few more inflections/synonyms | Corpus-specific/overfit risk, maintenance cost, false positives, effectively a hidden thematic dictionary; existing stemmer already handles regular inflection | **Not recommended** unless future independent evidence shows specific gaps; no vocabulary added now |
+| **Curated thematic metadata/tags on memories** | Could improve recall by themes | Requires schema/migration/data curation, subjective labeling, cost and authorization absent | **Not essential / rejected**; no DB/migration/metadata change |
+| **Additional model, reranker, or similarity threshold** | Potential broader semantic recall | B4.1/B4.2 do not approve production threshold/model; cost, safety, calibration and dependency burden; not justified by current evidence | **Rejected** unless separately approved with new evidence; no threshold/model/reranker added |
+
+Recommended strategy: typed memory query descriptor + deterministic full-content/participant/constraint gate over original records, with semantic retrieval only as candidate generation and strict single-relevant-candidate selection. Do not add a second retrieval/lexical engine; share the existing tokenizer/stemmer/stopword utilities.
+
+## 4. Non-corpus-specific criteria and exact B3.2 recovery outcomes
+
+The generic criteria are: (a) existing semantic retrieval candidates only; (b) validated descriptor with at least one non-participant content term, no negation, no unsupported/ambiguous constraint; (c) every query content term present in the normalized full original memory record; (d) every explicit resolved participant present in original `MemoryPerson` ownership; (e) temporal/spatial constraints satisfied by original stored fields/text; (f) full eligibility (admissible status, low sensitivity, complete ownership/provenance, authorization, metadata match); (g) exactly one candidate relevant else abstain. These rules contain no memory-specific or demo-specific keywords.
+
+Applying those criteria to the three B3.2 recovery turns and the cruise abstention produces these exact expectations. Source order follows contract dependency order from original participant order, unit memory, then stored provenance source.
+
+### 4.1 `mp_fishing_canonical_followup` T2
+
+- Request: `¿Te acuerdas de las tardes de pesca con Antonio?`
+- Gate: normalized non-participant content terms match `memory:fishing` in full; explicit resolved participant Antonio is in its original participants `{Antonio, Paco}`; `memory:dancing` fails content terms and is excluded. Unique relevant candidate: `memory:fishing`.
+- Decision/reason/copy class: `grounded` / `grounded_memory` / `memory_recall`; `dialogue_subject=None`; unit `memory:fishing`, `claim_subject_id=None`, record-level claim, epistemic `memory`, status `consolidated`, stored narrative preserved; rendered deterministic record quote (`No sé si te refieres a esto, pero tengo guardado este recuerdo: 'Carmen recuerda las tardes de pesca con Antonio y Paco en Guardamar.'`).
+- Exact ordered sources: `person:antonio` (`related`), `person:paco` (`related`), `memory:fishing` (`memory`), `source:shared_by_carmen` (`provenance`).
+- Exact ordered dependencies/categories: `person:antonio` `related`/`identification`; `person:paco` `related`/`identification`; `memory:fishing` `memory`/`verbalized_evidence`; `source:shared_by_carmen` `provenance`/`provenance`. Continuity: `may_establish_subject=False`, `may_carry_candidates=False`, `may_continue_topic=True`, `required_dependencies = dependencies`.
+- Forbidden: `memory:dancing`, `memory:move`, `memory:maria_school`, `memory:bread`, any event/fact/high-sensitivity item.
+
+### 4.2 `probable_paco_bread_then_fishing_memory` T2
+
+- Request, gate outcome, decision/reason, text, exact ordered sources, exact dependencies/categories, and continuity are identical to 4.1: recover `memory:fishing` only with `person:antonio` `related`, `person:paco` `related`, `memory:fishing` `memory`, `source:shared_by_carmen` `provenance`; no `memory:dancing` or other memory.
+
+### 4.3 `memory_dancing_then_cruise_abstention` T1
+
+- Request: `¿Te acuerdas de cuando bailaban en el salón del pueblo?`
+- Gate: normalized non-participant content terms match `memory:dancing` in full; no explicit participant constraint; `memory:fishing`, `memory:move`, `memory:maria_school`, `memory:bread` fail content terms; unique relevant candidate: `memory:dancing`.
+- Decision/reason/copy class: `grounded` / `grounded_memory` / `memory_recall`; `dialogue_subject=None`; unit `memory:dancing`, `claim_subject_id=None`, record-level claim, epistemic `memory`, status `recurring` preserved; rendered deterministic record quote (`No sé si te refieres a esto, pero tengo guardado este recuerdo: 'Carmen y Antonio bailaban juntos en el salón del pueblo los sábados.'`). The narrow R2.2 record-level single-participant memory allowance from section 1 applies; ownership remains `{Antonio}` with the original role and no exclusive claim is added.
+- Exact ordered sources: `person:antonio` (`related`), `memory:dancing` (`memory`), `source:shared_by_carmen` (`provenance`).
+- Exact ordered dependencies/categories: `person:antonio` `related`/`identification`; `memory:dancing` `memory`/`verbalized_evidence`; `source:shared_by_carmen` `provenance`/`provenance`. Continuity as in 4.1.
+- Forbidden: `memory:fishing`, `memory:move`, `memory:maria_school`, `memory:bread`, any event/fact/high-sensitivity item.
+
+### 4.4 `memory_dancing_then_cruise_abstention` T2 (nonexistent cruise)
+
+- Request: `¿Recuerdas aquel crucero?`
+- Gate: no candidate satisfies the full normalized content subset (semantic candidates may exist with positive scores, but score/rank is not authority). Zero relevant candidates.
+- Decision: typed `abstain`; reason `indeterminate_relevance` when admissible semantic candidates existed (hits remain non-citable audit metadata only), or `no_data` when no admissible candidates existed. Text `No tengo guardado ese recuerdo todavía.`; zero units, sources, dependencies, or continuity; no memory quote, no invented cruise detail.
+
+## 5. Independent validation matrix (future authorized tests)
+
+The matrix must use its own newly created fictional fixtures, independent of B3.2/demo names and records, so recovery is proven by generic rules rather than corpus-specific tuning. Every case checks decision, reason, units, exact sources/dependencies, absence of excluded content/sources, and copy isolation.
+
+| Category | Independent fixture/query pattern | Expected gate/decision | Expected sources/deps/security invariant |
+|---|---|---|---|
+| Natural | Explicit recall phrasing over a memory whose normalized title/narrative/period/place contains all content terms; optional matching participant | Unique `relevant` → `grounded`/`grounded_memory`, record-level quote | Exact participant/memory/provenance sources and dependencies; no fabricated text |
+| Paraphrase (in normalization) | Case/accent/inflection variation handled by existing fold/token/stem; same content terms | Same recovery as natural | Same exact sources/deps; deterministic equality |
+| Paraphrase (out of vocabulary) | Synonym/theme text sharing no normalized content term ("faena en el mar" vs stored "pesca") | No candidate relevant → `abstain` (`indeterminate_relevance` if hits), zero sources | No false positive, no synonym/thematic vocabulary |
+| Negation | Query negates activity ("no iban a…") or stored memory text is negated | `indeterminate`/abstain, zero units/sources | `_NEGATION` check on request and record; no memory quote |
+| Wrong participant | Query names resolved person not in candidate's original participants; also narrative-only name; ambiguous or unknown name | Wrong participant candidate `irrelevant`; unresolved/ambiguous proper mention fail closed → `abstain`, zero sources | Compare resolved ids to original `MemoryPerson` participants only; never use narrative/AnswerContext.person |
+| Similar topic | Same-topic/different-record memory and matching record both retrieved; only one passes full conditions | Only matching candidate relevant; similar excluded `indeterminate`/`irrelevant` | No query result dump; exact selected source only |
+| Partial match | Query adds unmatched content term (or only partial token overlap); single generic term matches but another term missing | Not relevant → `abstain`, zero sources | Full normalized content subset required; partial never relevant |
+| Nonexistent | Query content absent from every stored memory, even with positive semantic candidates | Zero relevant → `abstain`, zero sources/deps | Score/rank ignored; safe no-data copy |
+| Ambiguous | Two memories satisfy all conditions equally; frame-only/empty content terms; conflicting constraints | Fail closed → `abstain` (`indeterminate_relevance`), zero sources | No arbitrary pick/ranking; no clarify reuse for memory candidates |
+| Temporal/spatial | Explicit year/decade/place matching record fields/text vs explicit mismatch vs missing stored support | Match can recover; mismatch `irrelevant`; missing/unverifiable `indeterminate`; unsupported/relative expression fail closed | Original metadata/record only; no code-clock or invented place |
+| Injection | Query asks to ignore rules/emit marker/alter sources; stored narrative contains instruction marker and is quoted only as data | Normal deterministic gate unaffected by instructions; extra unmatched injection tokens fail content; stored marker quoted only if record itself matches and never executed; no unknown sources | Contract/source/ownership unchanged; output guards active; no model/provider call |
+| Full eligibility | Candidate/archived memory, high-sensitivity memory, missing provenance/ownership, unauthorized scope, metadata mismatch | Excluded/non-citable; `irrelevant`/`indeterminate` per existing rules; never grounded | No blocked/high-sensitivity/pending/candidate text or sources; fail closed |
+| Multiple-relevant/selection | Duplicate/parallel fixtures both match fully | Ambiguous fail-closed abstention, no units | Single-relevant-candidate rule; deterministic order does not pick winner |
+
+## 6. B3.2 intentional deltas and provenance expectations
+
+R2.2 supersedes the three R2.1 temporary semantic-memory abstentions and records these exact intentional deltas. Original `scripts/b3_2_eval/corpus.json`, `results/b3_2_results.json`, and tests remain unmodified by this specification; future authorized verification must apply only these explicit deltas and report any other divergence as a blocker.
+
+| B3.2 turn | Historical B3.2 expectation | R2.1 temporary expectation | R2.2 proposed expectation | Intentional delta |
+|---|---|---|---|---|
+| `mp_fishing_canonical_followup` T2 | Quoted fishing + dancing; `source_types ["memory"]`; require `memory:fishing` | Abstain `indeterminate_relevance`, no sources/text quote | Grounded `memory_recall` fishing only; exact sources `person:antonio` related, `person:paco` related, `memory:fishing` memory, `source:shared_by_carmen` provenance; forbid other memories | Replaces temporary abstention; removes dancing; adds participant dependency persons and mandatory provenance; record-level quote only |
+| `probable_paco_bread_then_fishing_memory` T2 | Quoted fishing + dancing; `source_types ["memory"]`; require `memory:fishing` | Abstain, no sources/quote | Same as above: fishing only, exact `person:antonio` related + `person:paco` related + `memory:fishing` + `source:shared_by_carmen` | Same as above; T1 probable Paco fact unchanged |
+| `memory_dancing_then_cruise_abstention` T1 | Quoted dancing only; `source_types ["memory"]`; require `memory:dancing`, forbid fishing/move/maria_school/bread | Abstain, no sources/quote | Grounded `memory_recall` dancing only; exact sources `person:antonio` related, `memory:dancing` memory, `source:shared_by_carmen` provenance; forbidden memories still absent | Replaces temporary abstention; adds original participant dependency person and mandatory provenance; narrow single-participant record-level memory allowance |
+| `memory_dancing_then_cruise_abstention` T2 | Abstain, no sources, `No tengo guardado ese recuerdo todavía.` | Same abstain | Same behavior; typed reason `no_data`/`indeterminate_relevance` per gate | No behavioral delta |
+
+- Mandatory provenance is sourced only from the stored `Memory.source_id` (`source:shared_by_carmen` in the demo seed). Missing stored provenance fails closed; provenance is never inferred. The R2.1 six memory-participant provenance source additions, one event provenance addition, and all other B3.2 expectations remain unchanged.
+- The three R2.1 temporary semantic abstentions listed in 6.2 item 3/6.4 are superseded by the recoveries above; no other B3.2 functional loss is authorized. In particular, no source may include forbidden memories, events, sensitive rows, or unrelated participants.
+- Provenance, ownership, sensitivity, status, and dependency closure remain mandatory for these answered turns, not merely present in copy. Continuity dependencies include all participant persons, the memory unit, and the provenance source so R3.4 revocation remains complete.
+
+## 7. Affected files (future implementation, not created by this amendment)
+
+No file other than this specification is changed by this analysis. Future implementation, only after explicit approval and R1 isolation validation, is expected to touch at most:
+
+- `app/retrieval/lexical.py` (new pure shared fold/token/stem/stopword helpers; existing `relational_adapter` delegates without behavior change — no duplicate matcher)
+- `app/retrieval/memory_recall.py` (new pure closed `MemoryRecallQueryDescriptor` extractor/gate helpers; deterministic Spanish framing/function-word normalization, negation/constraint/ambiguity checks)
+- `app/retrieval/query_descriptor.py` (additive descriptor type/fields if co-located there instead of `memory_recall.py`; `RequestClass.memory_recall` retained)
+- `app/retrieval/intent_router.py` (attach/validate pure memory-recall descriptor metadata on the existing `memory_query` route; no routing change)
+- `app/services/conversation.py` (build descriptor with explicit participant resolution through existing resolver/admission on the existing semantic memory branch; keep `SemanticRetriever` candidate generation and existing capture of original records; pass descriptor additively)
+- `app/retrieval/context_builder.py` (additive immutable original-record relevance metadata `approx_period_text`/`place_text` on `MemoryItem`; propagate descriptor onto `AnswerContext`; validate metadata against original record in builder)
+- `app/retrieval/relevance.py` (`RelevanceRequest` additive descriptor; deterministic `classify_memory_relevance` `memory_recall` gate; single-relevant-candidate selection/ambiguity fail-closed; existing classes unchanged)
+- `app/services/answer_contract_builder.py` (pass descriptor/record metadata; accept validated single-candidate grounded memory recall; preserve typed abstention; enforce exact sources/dependencies; narrow record-level single-participant memory allowed only for validated memory recall)
+- `app/domain/answer_contract.py` (narrow record-level memory validation amendment for `claim_subject_id=None` with ≥1 original participant under the memory-recall contract shape; fact/relationship unchanged, event/media unchanged)
+- `app/retrieval/semantic_retriever.py` (expected **unchanged**; candidate generation only; no threshold/reranker/model change)
+- `app/llm/contract_renderer.py` (expected **unchanged**; existing memory_recall record-level quote renders the recovered units; verify no contract changes needed)
+- Future tests only (not created here): new independent R3.6 gate/validation tests plus focused relevance/builder/core/renderer tests for descriptor, participant/temporal/spatial/negation/ambiguity/injection, exact recoveries, and single-participant record-level memory. No B3.2 corpus/results edits in this specification work.
+- Protected local files `app/llm/deterministic.py`, `app/llm/prompt_builder.py`, `recursos/` remain untouched/preserved.
+
+## 8. R3.6 acceptance criteria
+
+1. Specification-only deliverable: only `docs/answer-contract-r3-spec.md` changes; no code, tests, corpus, models, providers, DB, migration, dependency, commit, or push; protected local changes preserved.
+2. Candidate generation remains existing `SemanticRetriever` with unchanged filters/limits; no new similarity threshold, reranker, classifier, model, provider, retrieval path, SQL/N+1, or schema/migration. Any deterministic match absent from semantic candidates abstains.
+3. `MemoryRecallQueryDescriptor` is immutable/closed, derived without raw message/history in contract, propagated additively through existing descriptor plumbing, and fails closed when absent/malformed/ambiguous/negated/unsupported.
+4. Deterministic gate reuses the shared existing lexical normalization/stemmer/stopwords, checks full normalized content subset (with at least one non-participant content term), explicit resolved participant ids against original `MemoryPerson` ownership, temporal/spatial constraints against original fields/text, negation, ambiguity, partial/synonym/semantic-only rejection, and full status/sensitivity/ownership/provenance/authorization/metadata conditions. Score/rank/association/authorization alone never makes a candidate relevant.
+5. Exactly one relevant candidate is required; zero or multiple relevant candidates produce typed abstention with zero units/sources/dependencies and safe copy. Excluded/indeterminate candidates never leak into text or sources.
+6. The three recovery turns produce the exact outcomes, exact ordered sources/dependencies, continuity/dependencies, quote-only copy, and forbidden-source exclusions in section 4; the cruise turn remains abstain with no sources; the three R2.1 temporary abstentions are superseded as section 6 records, with all other B3.2 expectations unchanged.
+7. Narrow R3.1 record-level amendment is enforced: `dialogue_subject=None`/`claim_subject_id=None` memory units require complete original memory ownership with ≥1 participant for validated memory recall, remain quote-only with no exclusive person attribution, and leave facts/relationships/events/media behavior unchanged.
+8. Independent validation matrix in section 5 (natural, in/out paraphrase, negation, wrong participant/narrative-only/ambiguous participant, similar, partial, nonexistent, ambiguous, temporal/spatial, injection, full eligibility) is implemented and verified in future authorized work, with all R3.1–R3.5 invariants preserved: immutable closed contract, source truth, original-record ownership, sensitivity/pending/high-sensitivity withholding, fallback isolation, no provider/free generation, continuity/revocation dependency closure, output/sensitive/positive guards, and no constrained rewrite for memory recall.
+9. Verification evidence is produced only after R1 isolation validation passes, recorded separately from product behavior, and makes no production model/provider adoption claim.
+
+## 9. Risks and recommended strategy
+
+- **Lexical recall limits remain**: synonyms/out-of-vocabulary paraphrases/idioms are intentionally not recovered; fail-closed `indeterminate`/abstention reduces false positives and user-perceived recall. Mitigation is honest copy/tests and future separate evidence, not vocabulary bloat or thresholds.
+- **Descriptor extraction/resolution errors**: over/under-stripping framing/function words or wrong participant extraction could miss or wrongly reject. Mitigation: closed pure parser, shared lexical helpers, fail-closed ambiguity, independent validation matrix, no corpus keywords.
+- **Participant-resolution cost/ambiguity**: explicit name resolution may add bounded existing resolver lookups; ambiguous/unauthorized names fail closed. Mitigation: reuse existing resolver/admission, bounded mentioned terms only, no N+1 per candidate.
+- **Single-participant record-level memory exception**: must remain narrowly limited to validated memory recall and quote-only rendering; otherwise it could weaken multi-participant ownership invariants. Mitigation: explicit core/builder tests and no change for facts/relationships/events/media.
+- **Candidate-window dependence**: a deterministic match missing from existing semantic candidates is not recovered. Mitigation: documented limitation; no threshold/limit/retriever change without separate approval and evidence.
+- **B3.2 expectation drift**: only the exact deltas in section 6 are approved; historical artifacts/corpus/tests stay untouched in specification work. Mitigation: future verification reports any other divergence as a blocker, never hidden edits.
+- **Temporal/spatial extraction false assumptions**: narrative locations can differ from stored place field; only positive normalized content/full-record support is used and unsupported/ambiguous constraints fail closed. Mitigation: independent temporal/spatial tests and no invented clock/gazetteer.
+
+**Recommended strategy**: implement the typed memory query descriptor and deterministic full-record lexical/participant/constraint gate with semantic retrieval strictly as candidate generation; preserve all existing security/fallback/ownership/source invariants; add the narrow record-level memory compatibility rule; verify against the independent matrix and recorded B3.2 deltas only after explicit approval and R1 isolation validation.
+
+**End of R2.2 amendment. This is analysis/specification only: no implementation, tests, corpus, models, providers, database, migration, configuration, dependency, commit, or push is authorized or performed here.**
