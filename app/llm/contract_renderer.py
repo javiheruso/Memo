@@ -14,19 +14,20 @@ response text and sources. It is deliberately pure and isolated:
 The legacy Spanish copy is reused as closed templates owned by this module.
 Orientation is always derived from the validated ``RelationshipOwnership``
 endpoints (including inverse, symmetric, multiple, plural and probable cases).
-When the contract carries a compatible closed R3.1c
-``RelationalLinguisticPresentation``, its article/lexeme is echoed copy-only
-with grammatical agreement; it is never treated as evidence and no gender is
-inferred from a person name or user text. Without a compatible presentation the
-renderer uses the neutral approved semantic phrase table (``hijo de``,
-``progenitor de``, and so on). Event copy follows the strict R2.1 upcoming
-scope (planned/confirmed future events only); past/cancelled/completed event
-units fail closed rather than getting invented copy. Memory participant
-activity names only the trusted per-memory
-``MemoryDisplay.verbalizable_participants`` projection, in contract order; it
-never derives names from ownership, the full display participant list,
-dependencies, sources or the narrative. An empty projection keeps the record-level quote without naming any
-related participant.
+The optional R3.1c ``RelationalLinguisticPresentation`` is query surface only,
+never evidence: its article, lexeme and grammatical gender are never echoed as
+verified personal assertions. The renderer always uses the closed neutral
+semantically faithful phrase table (for example ``hijo o hija``,
+``madre o padre``, ``pareja``); no gender is inferred from a person name or
+user text. Event copy follows the strict R2.1 upcoming scope (planned/confirmed
+future events only); past/cancelled/completed event units fail closed rather
+than getting invented copy. Memory participant activity names only the trusted
+per-memory ``MemoryDisplay.verbalizable_participants`` projection, in contract
+order; it never derives names from ownership, the full display participant
+list, dependencies, sources or the narrative. An empty projection keeps the
+record-level quote without naming any related participant. Aggregated claims
+with heterogeneous provenance attach each claim's own source-type suffix
+instead of inheriting the first claim's provenance.
 
 R3.3b is intentionally not wired into ``ConversationService``. Safety-guard
 source suppression is exposed as a contract-only helper for the deferred
@@ -119,70 +120,34 @@ _MONTHS: tuple[str, ...] = (
     "diciembre",
 )
 
-# Neutral approved relation roots reused from the existing deterministic trust
-# copy. No name-gender inference and no free text: each closed code has one
-# fixed root. ``RelationshipLabelCode`` values match oriented relationship
-# type values.
+# Neutral semantically faithful relation roots. Each closed semantic code has
+# one fixed copy-only form. Gendered relations use both Spanish forms so no
+# query/parser presentation, name or default masculine form can become an
+# unverified personal gender assertion.
 _RELATION_ROOTS: dict[str, str] = {
-    RelationshipLabelCode.parent_of.value: "progenitor",
-    RelationshipLabelCode.child_of.value: "hijo",
-    RelationshipLabelCode.grandparent_of.value: "abuelo",
-    RelationshipLabelCode.grandchild_of.value: "nieto",
-    RelationshipLabelCode.sibling_of.value: "hermano",
+    RelationshipLabelCode.parent_of.value: "madre o padre",
+    RelationshipLabelCode.child_of.value: "hijo o hija",
+    RelationshipLabelCode.grandparent_of.value: "abuelo o abuela",
+    RelationshipLabelCode.grandchild_of.value: "nieto o nieta",
+    RelationshipLabelCode.sibling_of.value: "hermano o hermana",
     RelationshipLabelCode.spouse_of.value: "pareja",
     RelationshipLabelCode.partner_of.value: "pareja",
-    RelationshipLabelCode.friend_of.value: "amigo",
-    RelationshipLabelCode.other.value: "conocido",
+    RelationshipLabelCode.friend_of.value: "amigo o amiga",
+    RelationshipLabelCode.other.value: "conocido o conocida",
 }
 
 # Neutral closed plural roots. These stay in the renderer template table and
 # never infer a person's gender or read a display name.
 _RELATION_PLURAL_ROOTS: dict[str, str] = {
-    RelationshipLabelCode.parent_of.value: "progenitores",
-    RelationshipLabelCode.child_of.value: "hijos",
-    RelationshipLabelCode.grandparent_of.value: "abuelos",
-    RelationshipLabelCode.grandchild_of.value: "nietos",
-    RelationshipLabelCode.sibling_of.value: "hermanos",
+    RelationshipLabelCode.parent_of.value: "madres o padres",
+    RelationshipLabelCode.child_of.value: "hijos o hijas",
+    RelationshipLabelCode.grandparent_of.value: "abuelos o abuelas",
+    RelationshipLabelCode.grandchild_of.value: "nietos o nietas",
+    RelationshipLabelCode.sibling_of.value: "hermanos o hermanas",
     RelationshipLabelCode.spouse_of.value: "parejas",
     RelationshipLabelCode.partner_of.value: "parejas",
-    RelationshipLabelCode.friend_of.value: "amigos",
-    RelationshipLabelCode.other.value: "conocidos",
-}
-
-# Closed grammatical singular/plural forms for R3.1c lexical presentations.
-# This is surface agreement of an already validated closed lexeme, never a
-# claim or inference about a person's gender. Lexemes without a closed plural
-# in the R3.1c vocabulary fall back to the neutral approved plural root.
-_LEXEME_PLURALS: dict[str, str] = {
-    "hijo": "hijos",
-    "hija": "hijas",
-    "madre": "madres",
-    "padre": "padres",
-    "abuelo": "abuelos",
-    "abuela": "abuelas",
-    "nieto": "nietos",
-    "nieta": "nietas",
-    "hermano": "hermanos",
-    "hermana": "hermanas",
-    "cónyuge": "cónyuges",
-    "pareja": "parejas",
-    "amigo": "amigos",
-    "amiga": "amigas",
-}
-_LEXEME_SINGULARS: dict[str, str] = {
-    plural: singular for singular, plural in _LEXEME_PLURALS.items()
-}
-_ARTICLE_PLURALS: dict[str, str] = {
-    "el": "los",
-    "la": "las",
-    "los": "los",
-    "las": "las",
-}
-_ARTICLE_SINGULARS: dict[str, str] = {
-    "el": "el",
-    "la": "la",
-    "los": "el",
-    "las": "la",
+    RelationshipLabelCode.friend_of.value: "amigos o amigas",
+    RelationshipLabelCode.other.value: "conocidos o conocidas",
 }
 
 # Closed role/type compatibility table. A role query describes the other
@@ -337,6 +302,48 @@ def _source_suffix(unit: EvidenceUnit) -> str:
     return f" (según {label})" if label else ""
 
 
+def _provenance_key(unit: EvidenceUnit) -> tuple[object, object, object]:
+    provenance = unit.provenance
+    return (provenance.source_id, provenance.source_type, provenance.label)
+
+
+def _units_have_heterogeneous_provenance(units: tuple[EvidenceUnit, ...]) -> bool:
+    return len({_provenance_key(unit) for unit in units}) > 1
+
+
+def _entries_share_provenance(
+    entries: list[tuple[str, EvidenceUnit]],
+) -> bool:
+    return len({_provenance_key(unit) for _, unit in entries}) <= 1
+
+
+def _dedupe_provenance_entries(
+    entries: list[tuple[str, EvidenceUnit]],
+) -> list[tuple[str, EvidenceUnit]]:
+    """Drop exact duplicates while preserving distinct provenance per claim."""
+    unique: list[tuple[str, EvidenceUnit]] = []
+    seen: set[tuple[str, tuple[object, object, object]]] = set()
+    for name, unit in entries:
+        key = (name, _provenance_key(unit))
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append((name, unit))
+    return unique
+
+
+def _unique_entry_names(entries: list[tuple[str, EvidenceUnit]]) -> list[str]:
+    names: list[str] = []
+    for name, _ in entries:
+        if name not in names:
+            names.append(name)
+    return names
+
+
+def _tagged_entries_text(entries: list[tuple[str, EvidenceUnit]]) -> str:
+    return ", ".join(f"{name}{_source_suffix(unit)}" for name, unit in entries)
+
+
 def _relation_key(value: RelationshipLabelCode | RelationshipType | str) -> str:
     if isinstance(value, RelationshipLabelCode | RelationshipType):
         return value.value
@@ -376,37 +383,17 @@ def _relation_noun_phrase(
     *,
     plural: bool,
 ) -> str:
-    """Return a closed surface noun phrase for a derived oriented relation.
+    """Return neutral copy for a derived oriented relation.
 
-    Orientation always comes from validated ``RelationshipOwnership``. When
-    the contract carries a R3.1c presentation compatible with that oriented
-    relation, the closed lexeme/article is echoed copy-only with singular or
-    plural grammatical agreement. Otherwise, or when the presentation has no
-    closed plural/singular partner, the neutral approved semantic root is used.
-    No person name, gender or user text is ever inspected.
+    Orientation always comes from validated ``RelationshipOwnership``. The
+    optional R3.1c presentation is query surface only, never evidence: its
+    article/lexeme/grammatical gender is never echoed as a verified personal
+    assertion. Its number may only choose singular/plural query framing when
+    the already-observed target count independently supports plurality. No
+    person name or user text is inspected.
     """
-    presentation = _presentation_for_relation_type(contract, relationship_type)
-    if presentation is None:
-        return _neutral_relation_phrase(relationship_type, plural=plural)
-    lexeme = presentation.lexeme.value
-    article = presentation.article.value if presentation.article is not None else None
-    presentation_is_plural = presentation.grammatical_number.value == "plural"
-    if presentation_is_plural != plural:
-        if plural:
-            plural_lexeme = _LEXEME_PLURALS.get(lexeme)
-            if plural_lexeme is None:
-                return _neutral_relation_phrase(relationship_type, plural=True)
-            lexeme = plural_lexeme
-            if article is not None:
-                article = _ARTICLE_PLURALS[article]
-        else:
-            singular_lexeme = _LEXEME_SINGULARS.get(lexeme)
-            if singular_lexeme is None:
-                return _neutral_relation_phrase(relationship_type, plural=False)
-            lexeme = singular_lexeme
-            if article is not None:
-                article = _ARTICLE_SINGULARS[article]
-    return f"{article} {lexeme}" if article is not None else lexeme
+    del contract
+    return _neutral_relation_phrase(relationship_type, plural=plural)
 
 
 def _relationship_other_and_type(
@@ -484,6 +471,7 @@ def _render_person_relations(
         raise ContractRendererError("person relation answer requires a subject")
     verified: list[str] = []
     probable: list[str] = []
+    heterogeneous = _units_have_heterogeneous_provenance(units)
     for unit in units:
         ownership = _relationship_ownership(unit)
         display = _require_display(unit, RelationshipDisplay)
@@ -493,13 +481,14 @@ def _render_person_relations(
         )
         other = _unit_person_name(display, other_id)
         label = _relation_phrase(oriented_type)
+        suffix = _source_suffix(unit) if heterogeneous else ""
         epistemic = _effective_epistemic(contract, unit)
         if epistemic is EpistemicKind.probable_fact:
             probable.append(
-                f"Posiblemente era {label} {other}, pero no está confirmado."
+                f"Posiblemente era {label} {other}, pero no está confirmado{suffix}."
             )
         else:
-            verified.append(f"era {label} {other}")
+            verified.append(f"era {label} {other}{suffix}")
     segments: list[str] = []
     if verified:
         segments.append(f"{subject.display_name} {', '.join(verified)}.")
@@ -521,7 +510,10 @@ def _render_relation_person(
     anchor = contract.dialogue_subject
     if anchor is None:
         raise ContractRendererError("relation_person answer requires an anchor subject")
-    grouped: dict[RelationshipType, tuple[list[tuple[str, str]], list[tuple[str, str]]]]
+    grouped: dict[
+        RelationshipType,
+        tuple[list[tuple[str, EvidenceUnit]], list[tuple[str, EvidenceUnit]]],
+    ]
     grouped = {}
     order: list[RelationshipType] = []
     for unit in units:
@@ -536,36 +528,30 @@ def _render_relation_person(
         if target_id == anchor.person_id:
             raise ContractRendererError("relationship target must differ from anchor")
         target = _unit_person_name(display, target_id)
-        suffix = _source_suffix(unit)
         if target_relation_type not in grouped:
             grouped[target_relation_type] = ([], [])
             order.append(target_relation_type)
         verified_entries, probable_entries = grouped[target_relation_type]
-        entry = (target, suffix)
+        entry = (target, unit)
         if _effective_epistemic(contract, unit) is EpistemicKind.probable_fact:
             probable_entries.append(entry)
         else:
             verified_entries.append(entry)
 
-    def unique_names(items: list[tuple[str, str]]) -> list[str]:
-        names: list[str] = []
-        for name, _ in items:
-            if name not in names:
-                names.append(name)
-        return names
-
     def render_group(
         relation_type: RelationshipType,
-        verified_entries: list[tuple[str, str]],
-        probable_entries: list[tuple[str, str]],
+        verified_entries: list[tuple[str, EvidenceUnit]],
+        probable_entries: list[tuple[str, EvidenceUnit]],
     ) -> str:
+        verified_entries = _dedupe_provenance_entries(verified_entries)
+        probable_entries = _dedupe_provenance_entries(probable_entries)
         presentation = _presentation_for_relation_type(contract, relation_type)
         query_plural = (
             presentation is not None
             and presentation.grammatical_number.value == "plural"
         )
-        verified_names = unique_names(verified_entries)
-        probable_names = unique_names(probable_entries)
+        verified_names = _unique_entry_names(verified_entries)
+        probable_names = _unique_entry_names(probable_entries)
 
         def noun(count: int) -> str:
             return _relation_noun_phrase(contract, relation_type, plural=count > 1)
@@ -573,51 +559,125 @@ def _render_relation_person(
         def verb(count: int) -> str:
             return "es" if count == 1 else "son"
 
-        if verified_names and probable_names:
-            verified_suffix = verified_entries[0][1]
-            probable_suffix = probable_entries[0][1]
+        def verified_sentence(name: str, unit: EvidenceUnit) -> str:
             return (
-                f"Tengo como confirmado que {', '.join(verified_names)} "
-                f"{verb(len(verified_names))} {noun(len(verified_names))} de "
-                f"{anchor.display_name}{verified_suffix}. También tengo como "
-                f"probable, sin confirmar, que {', '.join(probable_names)} "
-                f"{verb(len(probable_names))} {noun(len(probable_names))} de "
-                f"{anchor.display_name}{probable_suffix}."
+                f"{name} es {noun(1)} de {anchor.display_name}{_source_suffix(unit)}."
             )
-        if len(verified_names) > 1:
-            suffix = verified_entries[0][1]
-            if query_plural:
+
+        def probable_sentence(name: str, unit: EvidenceUnit) -> str:
+            return (
+                f"Creo que {name} es {noun(1)} de {anchor.display_name}, "
+                f"pero no está confirmado{_source_suffix(unit)}."
+            )
+
+        def render_verified(*, mixed: bool) -> str:
+            if not verified_entries:
+                return ""
+            if _entries_share_provenance(verified_entries):
+                suffix = _source_suffix(verified_entries[0][1])
+                if len(verified_names) == 1:
+                    if mixed:
+                        return (
+                            f"Tengo como confirmado que {verified_names[0]} es "
+                            f"{noun(1)} de {anchor.display_name}{suffix}."
+                        )
+                    return (
+                        f"{verified_names[0]} es {noun(1)} de "
+                        f"{anchor.display_name}{suffix}."
+                    )
+                if mixed:
+                    return (
+                        f"Tengo como confirmado que "
+                        f"{', '.join(verified_names)} "
+                        f"{verb(len(verified_names))} "
+                        f"{noun(len(verified_names))} de "
+                        f"{anchor.display_name}{suffix}."
+                    )
+                if query_plural:
+                    return (
+                        f"{', '.join(verified_names)} son "
+                        f"{noun(len(verified_names))} de "
+                        f"{anchor.display_name}{suffix}."
+                    )
                 return (
-                    f"{', '.join(verified_names)} son "
-                    f"{noun(len(verified_names))} de "
-                    f"{anchor.display_name}{suffix}."
+                    f"He encontrado varias personas relacionadas con "
+                    f"{anchor.display_name} ({noun(len(verified_names))}): "
+                    f"{_tagged_entries_text(verified_entries)}. No sé cuál es."
                 )
-            return (
-                f"He encontrado varias personas relacionadas con "
-                f"{anchor.display_name} ({noun(len(verified_names))}): "
-                f"{', '.join(verified_names)}. No sé cuál es."
+            if len(verified_names) > 1 and not query_plural:
+                return (
+                    f"He encontrado varias personas relacionadas con "
+                    f"{anchor.display_name} ({noun(len(verified_names))}): "
+                    f"{_tagged_entries_text(verified_entries)}. No sé cuál es."
+                )
+            if mixed:
+                return " ".join(
+                    f"Tengo como confirmado que {name} es {noun(1)} de "
+                    f"{anchor.display_name}{_source_suffix(unit)}."
+                    for name, unit in verified_entries
+                )
+            return " ".join(
+                verified_sentence(name, unit) for name, unit in verified_entries
             )
-        if len(probable_names) > 1:
-            suffix = probable_entries[0][1]
-            if query_plural:
+
+        def render_probable(*, mixed: bool) -> str:
+            if not probable_entries:
+                return ""
+            if _entries_share_provenance(probable_entries):
+                suffix = _source_suffix(probable_entries[0][1])
+                if len(probable_names) == 1:
+                    if mixed:
+                        return (
+                            f"También tengo como probable, sin confirmar, que "
+                            f"{probable_names[0]} es {noun(1)} de "
+                            f"{anchor.display_name}{suffix}."
+                        )
+                    return (
+                        f"Creo que {probable_names[0]} es {noun(1)} de "
+                        f"{anchor.display_name}, pero no está confirmado{suffix}."
+                    )
+                if mixed:
+                    return (
+                        f"También tengo como probable, sin confirmar, que "
+                        f"{', '.join(probable_names)} "
+                        f"{verb(len(probable_names))} "
+                        f"{noun(len(probable_names))} de "
+                        f"{anchor.display_name}{suffix}."
+                    )
+                if query_plural:
+                    return (
+                        f"Creo que {', '.join(probable_names)} son "
+                        f"{noun(len(probable_names))} de {anchor.display_name}, "
+                        f"pero no están confirmados{suffix}."
+                    )
                 return (
                     f"Creo que {', '.join(probable_names)} son "
                     f"{noun(len(probable_names))} de {anchor.display_name}, "
-                    f"pero no están confirmados{suffix}."
+                    f"pero no están confirmados{suffix}. No sé cuál es."
                 )
-            return (
-                f"Creo que {', '.join(probable_names)} son "
-                f"{noun(len(probable_names))} de {anchor.display_name}, "
-                "pero no están confirmados. No sé cuál es."
+            if len(probable_names) > 1 and not query_plural:
+                return (
+                    " ".join(
+                        probable_sentence(name, unit) for name, unit in probable_entries
+                    )
+                    + " No sé cuál es."
+                )
+            if mixed:
+                return " ".join(
+                    f"Tengo como probable, sin confirmar, que {name} es "
+                    f"{noun(1)} de {anchor.display_name}"
+                    f"{_source_suffix(unit)}."
+                    for name, unit in probable_entries
+                )
+            return " ".join(
+                probable_sentence(name, unit) for name, unit in probable_entries
             )
-        if verified_names:
-            target, suffix = verified_entries[0]
-            return f"{target} es {noun(1)} de {anchor.display_name}{suffix}."
-        target, suffix = probable_entries[0]
-        return (
-            f"Creo que {target} es {noun(1)} de {anchor.display_name}, "
-            f"pero no está confirmado{suffix}."
-        )
+
+        if verified_entries and probable_entries:
+            return f"{render_verified(mixed=True)} {render_probable(mixed=True)}"
+        if verified_entries:
+            return render_verified(mixed=False)
+        return render_probable(mixed=False)
 
     rendered = [
         render_group(relation_type, *grouped[relation_type]) for relation_type in order
@@ -639,8 +699,12 @@ def _render_relationship_role(
     allowed_types = _ROLE_ALLOWED_RELATIONSHIP_TYPES.get(role.value)
     if allowed_types is None:
         raise ContractRendererError("relationship-role answer requires a closed role")
-    verified: list[tuple[str, str]] = []
-    probable: list[tuple[str, str]] = []
+    neutral_roots = {
+        _neutral_relation_phrase(value, plural=False) for value in allowed_types
+    }
+    neutral_role = neutral_roots.pop() if len(neutral_roots) == 1 else "pareja"
+    verified: list[tuple[str, EvidenceUnit]] = []
+    probable: list[tuple[str, EvidenceUnit]] = []
     for unit in units:
         ownership = _relationship_ownership(unit)
         display = _require_display(unit, RelationshipDisplay)
@@ -653,40 +717,44 @@ def _render_relationship_role(
                 "relationship role is incompatible with oriented ownership"
             )
         other = _unit_person_name(display, other_id)
-        suffix = _source_suffix(unit)
         epistemic = _effective_epistemic(contract, unit)
-        entry = (other, suffix)
+        entry = (other, unit)
         if epistemic is EpistemicKind.probable_fact:
             probable.append(entry)
         else:
             verified.append(entry)
 
-    def unique_names(items: list[tuple[str, str]]) -> list[str]:
-        names: list[str] = []
-        for name, _ in items:
-            if name not in names:
-                names.append(name)
-        return names
-
-    def render_group(items: list[tuple[str, str]], *, confirmed: bool) -> str:
-        names = unique_names(items)
-        suffix = items[0][1]
+    def render_group(items: list[tuple[str, EvidenceUnit]], *, confirmed: bool) -> str:
+        items = _dedupe_provenance_entries(items)
+        names = _unique_entry_names(items)
         if len(names) > 1:
-            listed = ", ".join(names)
+            tagged = _tagged_entries_text(items)
             if confirmed:
                 return (
-                    f"Tengo guardadas varias personas como tu {role.value}: "
-                    f"{listed}. No sé cuál es."
+                    f"Tengo guardadas varias personas como tu {neutral_role}: "
+                    f"{tagged}. No sé cuál es."
                 )
             return (
-                f"Tengo anotadas varias personas posibles como tu {role.value}: "
-                f"{listed}, pero ninguna está confirmada."
+                f"Tengo anotadas varias personas posibles como tu {neutral_role}: "
+                f"{tagged}, pero ninguna está confirmada."
             )
+        if len(items) > 1:
+            sentences: list[str] = []
+            for name, unit in items:
+                suffix = _source_suffix(unit)
+                if confirmed:
+                    sentences.append(f"Tu {neutral_role} es {name}{suffix}.")
+                else:
+                    sentences.append(
+                        f"Creo que tu {neutral_role} es {name}, "
+                        f"pero no está confirmado{suffix}."
+                    )
+            return " ".join(sentences)
+        name, unit = items[0]
+        suffix = _source_suffix(unit)
         if confirmed:
-            return f"Tu {role.value} es {names[0]}{suffix}."
-        return (
-            f"Creo que tu {role.value} es {names[0]}, pero no está confirmado{suffix}."
-        )
+            return f"Tu {neutral_role} es {name}{suffix}."
+        return f"Creo que tu {neutral_role} es {name}, pero no está confirmado{suffix}."
 
     parts: list[str] = []
     if verified:
@@ -704,13 +772,15 @@ def _render_person_facts(
     subject = contract.dialogue_subject
     if subject is None:
         raise ContractRendererError("person fact answer requires a subject")
+    heterogeneous = _units_have_heterogeneous_provenance(units)
     verified = [
-        f"Dato: '{unit.claim_text}'"
+        f"Dato: '{unit.claim_text}'{_source_suffix(unit) if heterogeneous else ''}"
         for unit in units
         if _effective_epistemic(contract, unit) is not EpistemicKind.probable_fact
     ]
     probable = [
         f"Dato probable, sin confirmar: '{unit.claim_text}'"
+        f"{_source_suffix(unit) if heterogeneous else ''}"
         for unit in units
         if _effective_epistemic(contract, unit) is EpistemicKind.probable_fact
     ]
@@ -810,6 +880,7 @@ def _render_memory_units(
         raise ContractRendererError("memory answer has no units")
     subject = contract.dialogue_subject
     query_class = contract.copy_inputs.query_class
+    heterogeneous = _units_have_heterogeneous_provenance(units)
     if query_class is QueryCopyClass.memory_activity and subject is not None:
         clauses: list[str] = []
         has_projection = False
@@ -828,6 +899,7 @@ def _render_memory_units(
                 raise ContractRendererError(
                     "memory activity subject is not an original participant"
                 )
+            suffix = _source_suffix(unit) if heterogeneous else ""
             if display.verbalizable_participants:
                 has_projection = True
                 clauses.append(
@@ -837,14 +909,23 @@ def _render_memory_units(
                         ownership=ownership,
                         display=display,
                     )
+                    + suffix
                 )
             else:
-                clauses.append(f"{MEMORY_RECORD_QUOTE_PREFIX}'{unit.claim_text}'")
+                clauses.append(
+                    f"{MEMORY_RECORD_QUOTE_PREFIX}'{unit.claim_text}'{suffix}"
+                )
         if has_projection:
             return " ".join(clauses)
-        narratives = " ".join(f"'{unit.claim_text}'" for unit in units)
+        narratives = " ".join(
+            f"'{unit.claim_text}'{_source_suffix(unit) if heterogeneous else ''}"
+            for unit in units
+        )
         return f"{MEMORY_RECORD_QUOTE_PREFIX}{narratives}"
-    narratives = " ".join(f"'{unit.claim_text}'" for unit in units)
+    narratives = " ".join(
+        f"'{unit.claim_text}'{_source_suffix(unit) if heterogeneous else ''}"
+        for unit in units
+    )
     return f"{MEMORY_RECORD_QUOTE_PREFIX}{narratives}"
 
 
@@ -854,6 +935,7 @@ def _render_event_units(
     subject = contract.dialogue_subject
     if subject is None:
         raise ContractRendererError("event answer requires a subject")
+    heterogeneous = _units_have_heterogeneous_provenance(units)
     phrases: list[str] = []
     for unit in units:
         ownership = unit.ownership
@@ -887,6 +969,8 @@ def _render_event_units(
             phrase = f"está confirmado '{display.title}' para el {when}"
         if _effective_epistemic(contract, unit) is EpistemicKind.probable_fact:
             phrase = f"es probable, sin confirmar, que {phrase}"
+        if heterogeneous:
+            phrase = f"{phrase}{_source_suffix(unit)}"
         phrases.append(phrase)
     if not phrases:
         raise ContractRendererError("event answer has no units")

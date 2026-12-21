@@ -152,11 +152,15 @@ def _people() -> tuple[SimpleNamespace, ...]:
     )
 
 
-def _source(source_id: uuid.UUID = SOURCE, label: str = "family") -> SimpleNamespace:
+def _source(
+    source_id: uuid.UUID = SOURCE,
+    label: str = "family",
+    source_type: SourceType = SourceType.family_member,
+) -> SimpleNamespace:
     return SimpleNamespace(
         id=source_id,
         person_id=None,
-        source_type=SourceType.family_member,
+        source_type=source_type,
         description=label,
     )
 
@@ -592,6 +596,7 @@ def _relation_person_contract(
     anchor_name: str = "Carmen",
     target_id: uuid.UUID = MARIA,
     target_name: str = "María",
+    people: tuple[Any, ...] | None = None,
 ) -> AnswerContract:
     status = RelationshipStatus.probable if probable else RelationshipStatus.verified
     stored = {
@@ -634,7 +639,63 @@ def _relation_person_contract(
         verified_relations=[] if probable else [relation],
         probable_relations=[relation] if probable else [],
     )
-    return _build(context, [record])
+    return _build(context, [record], people=people)
+
+
+def _relation_person_multi_contract(
+    relation_label: str,
+    relations: list[
+        tuple[
+            uuid.UUID,
+            uuid.UUID,
+            str,
+            RelationshipStatus,
+            SimpleNamespace,
+        ]
+    ],
+) -> AnswerContract:
+    verified: list[RelationshipItem] = []
+    probable: list[RelationshipItem] = []
+    related_people: list[PersonCandidate] = []
+    records: list[ContractEvidenceRecord] = []
+    for entity_id, target_id, target_name, status, source in relations:
+        relation, record = _relationship(
+            entity_id=entity_id,
+            person_a_id=CARMEN,
+            person_b_id=target_id,
+            stored_type=RelationshipType.parent_of,
+            oriented_from=target_id,
+            oriented_to=CARMEN,
+            oriented_type=RelationshipType.child_of,
+            related_person_id=target_id,
+            other_display_name=target_name,
+            status=status,
+            source_id=source.id,
+            source=source,
+        )
+        records.append(record)
+        related_people.append(PersonCandidate(target_id, target_name))
+        if status is RelationshipStatus.probable:
+            probable.append(relation)
+        else:
+            verified.append(relation)
+    context = _context(
+        intent=Intent.person_query,
+        term="Carmen",
+        resolution=ResolutionKind.resolved,
+        person=PersonCandidate(CARMEN, "Carmen"),
+        relational_pattern="relation_person",
+        relation_label=relation_label,
+        request_class=RequestClass.relation_person,
+        relationship_types=("child_of",),
+        query_relationship_types=("parent_of",),
+        dialogue_subject_id=CARMEN,
+        claim_subject_id=None,
+        related_people=related_people,
+        verified_relations=verified,
+        probable_relations=probable,
+    )
+    return _build(context, records)
 
 
 def _relationship_role_contract(
@@ -1387,8 +1448,9 @@ def test_relation_person_carmen_maria_neutral_copy_and_sources() -> None:
     assert contract.dialogue_subject == PersonDisplay(CARMEN, "Carmen")
     assert contract.units[0].claim_subject_id == MARIA
     response = render_contract(contract)
-    assert response.text == "María es hijo de Carmen (según un familiar)."
-    assert "hija" not in response.text
+    assert response.text == "María es hijo o hija de Carmen (según un familiar)."
+    assert "la hija" not in response.text
+    assert "el hijo" not in response.text
     assert response.sources == (
         ContractSourceRef("person", CARMEN, "subject"),
         ContractSourceRef("person", MARIA, "related"),
@@ -1409,7 +1471,8 @@ def test_probable_relation_person_is_explicitly_unconfirmed() -> None:
     contract = _relation_person_contract(probable=True)
     response = render_contract(contract)
     assert response.text == (
-        "Creo que María es hijo de Carmen, pero no está confirmado (según un familiar)."
+        "Creo que María es hijo o hija de Carmen, pero no está confirmado "
+        "(según un familiar)."
     )
     assert "Creo que" in response.text
     assert "no está confirmado" in response.text
@@ -1429,7 +1492,7 @@ def test_relation_person_inverse_symmetric_multiple_plural_and_probable() -> Non
         target_name="Carmen",
     )
     assert render_contract(mother).text == (
-        "Carmen es la madre de María (según un familiar)."
+        "Carmen es madre o padre de María (según un familiar)."
     )
     probable_mother = _relation_person_contract(
         code=RelationshipLabelCode.parent_of,
@@ -1441,7 +1504,7 @@ def test_relation_person_inverse_symmetric_multiple_plural_and_probable() -> Non
         probable=True,
     )
     assert render_contract(probable_mother).text == (
-        "Creo que Carmen es la madre de María, pero no está confirmado "
+        "Creo que Carmen es madre o padre de María, pero no está confirmado "
         "(según un familiar)."
     )
 
@@ -1454,7 +1517,7 @@ def test_relation_person_inverse_symmetric_multiple_plural_and_probable() -> Non
         target_name="Antonio",
     )
     assert render_contract(partner).text == (
-        "Antonio es la pareja de Carmen (según un familiar)."
+        "Antonio es pareja de Carmen (según un familiar)."
     )
     wife = _relation_person_contract(
         code=RelationshipLabelCode.spouse_of,
@@ -1465,7 +1528,7 @@ def test_relation_person_inverse_symmetric_multiple_plural_and_probable() -> Non
         target_name="Carmen",
     )
     assert render_contract(wife).text == (
-        "Carmen es la mujer de Antonio (según un familiar)."
+        "Carmen es pareja de Antonio (según un familiar)."
     )
 
     def multi_contract(
@@ -1516,21 +1579,21 @@ def test_relation_person_inverse_symmetric_multiple_plural_and_probable() -> Non
     plural = multi_contract(relation_label="los hijos")
     plural_response = render_contract(plural)
     assert plural_response.text == (
-        "María, Rosa son los hijos de Carmen (según un familiar)."
+        "María, Rosa son hijos o hijas de Carmen (según un familiar)."
     )
     assert plural_response.sources == plural.source_refs
     feminine_plural = multi_contract(relation_label="las hijas")
     assert render_contract(feminine_plural).text == (
-        "María, Rosa son las hijas de Carmen (según un familiar)."
+        "María, Rosa son hijos o hijas de Carmen (según un familiar)."
     )
     singular_query = multi_contract(relation_label="la hija")
     assert render_contract(singular_query).text == (
-        "He encontrado varias personas relacionadas con Carmen (las hijas): "
-        "María, Rosa. No sé cuál es."
+        "He encontrado varias personas relacionadas con Carmen (hijos o hijas): "
+        "María (según un familiar), Rosa (según un familiar). No sé cuál es."
     )
     probable_plural = multi_contract(relation_label="las hijas", probable=True)
     assert render_contract(probable_plural).text == (
-        "Creo que María, Rosa son las hijas de Carmen, pero no están "
+        "Creo que María, Rosa son hijos o hijas de Carmen, pero no están "
         "confirmados (según un familiar)."
     )
 
@@ -1627,7 +1690,7 @@ def test_relation_orientation_uses_validated_ownership_not_stored_type() -> None
         query_class=QueryCopyClass.person_identity,
         relationship_label=RelationshipLabelCode.child_of,
     )
-    assert render_contract(inverse).text == "Elena era progenitor de Rosa."
+    assert render_contract(inverse).text == "Elena era madre o padre de Rosa."
 
     symmetric = _direct_relationship_contract(
         subject_id=ELENA,
@@ -1642,7 +1705,7 @@ def test_relation_orientation_uses_validated_ownership_not_stored_type() -> None
         query_class=QueryCopyClass.person_identity,
         relationship_label=RelationshipLabelCode.sibling_of,
     )
-    assert render_contract(symmetric).text == "Elena era hermano de Rosa."
+    assert render_contract(symmetric).text == "Elena era hermano o hermana de Rosa."
 
     # A valid core presentation matches the ownership oriented-from relation
     # (Carmen parent_of María), but relation_person renders target->anchor
@@ -1668,7 +1731,7 @@ def test_relation_orientation_uses_validated_ownership_not_stored_type() -> None
         presentation=reverse_presentation,
     )
     assert render_contract(reverse).text == (
-        "María es hijo de Carmen (según un familiar)."
+        "María es hijo o hija de Carmen (según un familiar)."
     )
 
 
@@ -1690,7 +1753,7 @@ def test_relationship_role_orientation_and_type_compatibility() -> None:
         relationship_label=RelationshipLabelCode.spouse_of,
     )
     assert render_contract(oriented_to).text == (
-        "Tu mujer es Elena (según un familiar)."
+        "Tu pareja es Elena (según un familiar)."
     )
 
     # A non-spouse oriented relationship is incompatible with the closed role
@@ -1721,14 +1784,14 @@ def test_relation_label_neutral_without_presentation_and_copy_only_presentation(
     None
 ):
     expected_roots = {
-        RelationshipLabelCode.child_of: "hijo",
-        RelationshipLabelCode.parent_of: "progenitor",
-        RelationshipLabelCode.grandparent_of: "abuelo",
-        RelationshipLabelCode.grandchild_of: "nieto",
-        RelationshipLabelCode.sibling_of: "hermano",
+        RelationshipLabelCode.child_of: "hijo o hija",
+        RelationshipLabelCode.parent_of: "madre o padre",
+        RelationshipLabelCode.grandparent_of: "abuelo o abuela",
+        RelationshipLabelCode.grandchild_of: "nieto o nieta",
+        RelationshipLabelCode.sibling_of: "hermano o hermana",
         RelationshipLabelCode.spouse_of: "pareja",
         RelationshipLabelCode.partner_of: "pareja",
-        RelationshipLabelCode.friend_of: "amigo",
+        RelationshipLabelCode.friend_of: "amigo o amiga",
     }
     for code, root in expected_roots.items():
         contract = _relation_person_contract(code=code)
@@ -1740,7 +1803,7 @@ def test_relation_label_neutral_without_presentation_and_copy_only_presentation(
     # frozen core contract and documented as builder-unreachable.
     other_contract = _direct_other_relation_contract()
     assert render_contract(other_contract).text == (
-        "María es conocido de Carmen (según un familiar)."
+        "María es conocido o conocida de Carmen (según un familiar)."
     )
 
     corpus_path = (
@@ -1757,26 +1820,332 @@ def test_relation_label_neutral_without_presentation_and_copy_only_presentation(
     )
     assert "hija de Carmen" in scenario["turns"][0]["expect"]["contains"]
 
-    # A real builder contract carrying the closed R3.1c presentation echoes
-    # the historical B3.2 surface copy-only. No name/gender inference occurs.
+    # A real builder contract carrying the closed R3.1c presentation must not
+    # turn the query's grammatical gender into a verified personal assertion.
     daughter = _relation_person_contract(relation_label="la hija")
     assert daughter.copy_inputs.relational_presentation is not None
-    assert render_contract(daughter).text == (
-        "María es la hija de Carmen (según un familiar)."
+    daughter_response = render_contract(daughter)
+    assert daughter_response.text == (
+        "María es hijo o hija de Carmen (según un familiar)."
     )
+    assert "la hija" not in daughter_response.text
     son = _relation_person_contract(relation_label="el hijo")
-    assert render_contract(son).text == (
-        "María es el hijo de Carmen (según un familiar)."
-    )
-    # Contradictory hija/hijo presentations differ only in copy: evidence,
-    # units, dependencies, sources and confidence stay byte-identical.
+    son_response = render_contract(son)
+    assert son_response.text == ("María es hijo o hija de Carmen (según un familiar).")
+    assert "el hijo" not in son_response.text
+    assert daughter_response.text == son_response.text
+    # Contradictory hija/hijo presentations differ only in presentation fields:
+    # evidence, units, dependencies, sources and confidence stay byte-identical.
     assert daughter.units == son.units
     assert daughter.dependencies == son.dependencies
     assert daughter.source_refs == son.source_refs
     assert daughter.continuity == son.continuity
     assert render_contract(_relation_person_contract()).text == (
-        "María es hijo de Carmen (según un familiar)."
+        "María es hijo o hija de Carmen (según un familiar)."
     )
+
+
+def test_adversarial_gender_presentation_never_becomes_verified_assertion() -> None:
+    pairs = (
+        (
+            RelationshipLabelCode.child_of,
+            CARMEN,
+            "Carmen",
+            MARIA,
+            "María",
+            "la hija",
+            "el hijo",
+        ),
+        (
+            RelationshipLabelCode.parent_of,
+            MARIA,
+            "María",
+            CARMEN,
+            "Carmen",
+            "la madre",
+            "el padre",
+        ),
+        (
+            RelationshipLabelCode.grandparent_of,
+            CARMEN,
+            "Carmen",
+            MARIA,
+            "María",
+            "la abuela",
+            "el abuelo",
+        ),
+        (
+            RelationshipLabelCode.grandchild_of,
+            CARMEN,
+            "Carmen",
+            MARIA,
+            "María",
+            "la nieta",
+            "el nieto",
+        ),
+        (
+            RelationshipLabelCode.sibling_of,
+            CARMEN,
+            "Carmen",
+            MARIA,
+            "María",
+            "la hermana",
+            "el hermano",
+        ),
+        (
+            RelationshipLabelCode.friend_of,
+            CARMEN,
+            "Carmen",
+            MARIA,
+            "María",
+            "la amiga",
+            "el amigo",
+        ),
+        (
+            RelationshipLabelCode.spouse_of,
+            CARMEN,
+            "Carmen",
+            ANTONIO,
+            "Antonio",
+            "la mujer",
+            "el marido",
+        ),
+    )
+    for (
+        code,
+        anchor_id,
+        anchor_name,
+        target_id,
+        target_name,
+        feminine_label,
+        masculine_label,
+    ) in pairs:
+        feminine = _relation_person_contract(
+            code=code,
+            relation_label=feminine_label,
+            anchor_id=anchor_id,
+            anchor_name=anchor_name,
+            target_id=target_id,
+            target_name=target_name,
+        )
+        masculine = _relation_person_contract(
+            code=code,
+            relation_label=masculine_label,
+            anchor_id=anchor_id,
+            anchor_name=anchor_name,
+            target_id=target_id,
+            target_name=target_name,
+        )
+        assert feminine.copy_inputs.relational_presentation is not None
+        assert masculine.copy_inputs.relational_presentation is not None
+        feminine_response = render_contract(feminine)
+        masculine_response = render_contract(masculine)
+        assert feminine_response.text == masculine_response.text
+        assert feminine_label not in feminine_response.text
+        assert masculine_label not in masculine_response.text
+        assert fallback_render_contract(feminine) == feminine_response
+        assert render_with_fallback(masculine) == masculine_response
+        assert feminine.units == masculine.units
+        assert feminine.dependencies == masculine.dependencies
+        assert feminine.source_refs == masculine.source_refs
+        assert feminine.continuity == masculine.continuity
+
+    # Names never drive gender inference; the neutral root is independent of
+    # display names even when the query presents a gendered lexeme.
+    renamed_people = tuple(
+        SimpleNamespace(
+            id=person.id,
+            display_name=(
+                "Andrés"
+                if person.id == CARMEN
+                else "Lucía"
+                if person.id == MARIA
+                else person.display_name
+            ),
+        )
+        for person in _people()
+    )
+    names_contract = _relation_person_contract(
+        relation_label="la hija",
+        anchor_name="Andrés",
+        target_name="Lucía",
+        people=renamed_people,
+    )
+    names_response = render_contract(names_contract)
+    assert names_response.text == (
+        "Lucía es hijo o hija de Andrés (según un familiar)."
+    )
+    assert "la hija" not in names_response.text
+    assert fallback_render_contract(names_contract) == names_response
+
+
+def test_adversarial_orientation_and_confidence_with_presentation() -> None:
+    mother = _relation_person_contract(
+        code=RelationshipLabelCode.parent_of,
+        relation_label="la madre",
+        anchor_id=MARIA,
+        anchor_name="María",
+        target_id=CARMEN,
+        target_name="Carmen",
+    )
+    mother_response = render_contract(mother)
+    assert mother_response.text == (
+        "Carmen es madre o padre de María (según un familiar)."
+    )
+    assert "María es madre" not in mother_response.text
+
+    probable_daughter = _relation_person_contract(
+        relation_label="la hija", probable=True
+    )
+    probable_son = _relation_person_contract(relation_label="el hijo", probable=True)
+    daughter_response = render_contract(probable_daughter)
+    son_response = render_contract(probable_son)
+    assert daughter_response.text == son_response.text
+    assert daughter_response.text == (
+        "Creo que María es hijo o hija de Carmen, pero no está confirmado "
+        "(según un familiar)."
+    )
+    assert "tengo como confirmado" not in daughter_response.text
+    assert fallback_render_contract(probable_daughter) == daughter_response
+
+    family = _source(SOURCE, "family", SourceType.family_member)
+    user = _source(SOURCE2, "user", SourceType.user)
+    mixed = _relation_person_multi_contract(
+        "las hijas",
+        (
+            (REL_ID, MARIA, "María", RelationshipStatus.verified, family),
+            (OTHER_REL_ID, ROSA, "Rosa", RelationshipStatus.probable, user),
+        ),
+    )
+    mixed_response = render_contract(mixed)
+    assert mixed_response.text == (
+        "Tengo como confirmado que María es hijo o hija de Carmen "
+        "(según un familiar). También tengo como probable, sin confirmar, que "
+        "Rosa es hijo o hija de Carmen "
+        "(según lo que me contó la propia persona)."
+    )
+    assert mixed_response.sources == mixed.source_refs
+    assert validate_render_result(mixed, mixed_response) == mixed_response
+    assert fallback_render_contract(mixed) == mixed_response
+
+
+def test_adversarial_mixed_provenance_never_inherits_first_source() -> None:
+    family = _source(SOURCE, "family", SourceType.family_member)
+    user = _source(SOURCE2, "user", SourceType.user)
+    contract = _relation_person_multi_contract(
+        "las hijas",
+        (
+            (REL_ID, MARIA, "María", RelationshipStatus.verified, family),
+            (OTHER_REL_ID, ROSA, "Rosa", RelationshipStatus.verified, user),
+        ),
+    )
+    response = render_contract(contract)
+    assert response.text == (
+        "María es hijo o hija de Carmen (según un familiar). "
+        "Rosa es hijo o hija de Carmen "
+        "(según lo que me contó la propia persona)."
+    )
+    assert "María, Rosa" not in response.text
+    assert response.sources == contract.source_refs
+    assert ContractSourceRef("source", SOURCE, "provenance") in response.sources
+    assert ContractSourceRef("source", SOURCE2, "provenance") in response.sources
+    assert fallback_render_contract(contract) == response
+    assert render_with_fallback(contract) == response
+
+    # Same source type but distinct provenance records also never collapse
+    # into the first entry's suffix.
+    same_type = _relation_person_multi_contract(
+        "las hijas",
+        (
+            (
+                REL_ID,
+                MARIA,
+                "María",
+                RelationshipStatus.verified,
+                _source(SOURCE, "family one", SourceType.family_member),
+            ),
+            (
+                OTHER_REL_ID,
+                ROSA,
+                "Rosa",
+                RelationshipStatus.verified,
+                _source(SOURCE2, "family two", SourceType.family_member),
+            ),
+        ),
+    )
+    same_type_response = render_contract(same_type)
+    assert same_type_response.text == (
+        "María es hijo o hija de Carmen (según un familiar). "
+        "Rosa es hijo o hija de Carmen (según un familiar)."
+    )
+    assert same_type_response.text.count("(según un familiar)") == 2
+
+    probable = _relation_person_multi_contract(
+        "la hija",
+        (
+            (REL_ID, MARIA, "María", RelationshipStatus.probable, family),
+            (OTHER_REL_ID, ROSA, "Rosa", RelationshipStatus.probable, user),
+        ),
+    )
+    probable_response = render_contract(probable)
+    assert probable_response.text == (
+        "Creo que María es hijo o hija de Carmen, pero no está confirmado "
+        "(según un familiar). Creo que Rosa es hijo o hija de Carmen, pero no "
+        "está confirmado (según lo que me contó la propia persona). No sé cuál es."
+    )
+    assert fallback_render_contract(probable) == probable_response
+
+    role_family_relation, role_family_record = _relationship(
+        entity_id=REL_ID,
+        person_a_id=ELENA,
+        person_b_id=ROSA,
+        stored_type=RelationshipType.spouse_of,
+        oriented_from=ELENA,
+        oriented_to=ROSA,
+        oriented_type=RelationshipType.spouse_of,
+        related_person_id=ROSA,
+        other_display_name="Rosa",
+        source_id=family.id,
+        source=family,
+    )
+    role_user_relation, role_user_record = _relationship(
+        entity_id=OTHER_REL_ID,
+        person_a_id=ELENA,
+        person_b_id=MARIA,
+        stored_type=RelationshipType.spouse_of,
+        oriented_from=ELENA,
+        oriented_to=MARIA,
+        oriented_type=RelationshipType.spouse_of,
+        related_person_id=MARIA,
+        other_display_name="María",
+        source_id=user.id,
+        source=user,
+    )
+    role_context = _context(
+        intent=Intent.person_query,
+        term="pareja",
+        resolution=ResolutionKind.resolved,
+        person=PersonCandidate(ELENA, "Elena"),
+        request_class=RequestClass.relationship_role,
+        relationship_role="pareja",
+        relationship_types=("spouse_of",),
+        dialogue_subject_id=ELENA,
+        claim_subject_id=ELENA,
+        related_people=[
+            PersonCandidate(ROSA, "Rosa"),
+            PersonCandidate(MARIA, "María"),
+        ],
+        verified_relations=[role_family_relation, role_user_relation],
+    )
+    role_contract = _build(role_context, [role_family_record, role_user_record])
+    role_response = render_contract(role_contract)
+    assert role_response.text == (
+        "Tengo guardadas varias personas como tu pareja: "
+        "Rosa (según un familiar), María "
+        "(según lo que me contó la propia persona). No sé cuál es."
+    )
+    assert role_response.sources == role_contract.source_refs
+    assert fallback_render_contract(role_contract) == role_response
 
 
 def _direct_other_relation_contract() -> AnswerContract:
@@ -1835,13 +2204,14 @@ def test_relationship_role_all_roles_grounded_probable_and_no_data() -> None:
     for role in RelationshipRoleCode:
         grounded = _relationship_role_contract(role)
         response = render_contract(grounded)
-        assert response.text == (f"Tu {role.value} es Rosa (según un familiar).")
+        assert response.text == "Tu pareja es Rosa (según un familiar)."
+        if role.value != "pareja":
+            assert role.value not in response.text
         assert response.sources == grounded.source_refs
         probable = _relationship_role_contract(role, probable=True)
         probable_response = render_contract(probable)
         assert probable_response.text == (
-            f"Creo que tu {role.value} es Rosa, pero no está confirmado "
-            "(según un familiar)."
+            "Creo que tu pareja es Rosa, pero no está confirmado (según un familiar)."
         )
         assert "no está confirmado" in probable_response.text
 
@@ -1889,7 +2259,7 @@ def test_direct_identification_and_overview_templates() -> None:
         verified_relations=[relation],
     )
     direct = _build(direct_context, [relation_record])
-    assert render_contract(direct).text == "Elena era progenitor de Rosa."
+    assert render_contract(direct).text == "Elena era madre o padre de Rosa."
     subject_only = _build(
         _context(
             intent=Intent.person_query,
@@ -1922,7 +2292,7 @@ def test_direct_identification_and_overview_templates() -> None:
         verified_relations=[relation],
     )
     overview_relation = _build(overview_relation_context, [relation_record])
-    assert render_contract(overview_relation).text == "Elena era progenitor de Rosa."
+    assert render_contract(overview_relation).text == "Elena era madre o padre de Rosa."
 
     fact_item, fact_record = _fact(text="Arroz al horno")
     overview_fact_context = _context(
@@ -3668,7 +4038,7 @@ def test_b3_2_template_compatibility_without_corpus_changes() -> None:
     assert render_contract(_related_fact_contract()).text.startswith("Sobre María: ")
     assert (
         render_contract(_relation_person_contract(relation_label="la hija")).text
-        == "María es la hija de Carmen (según un familiar)."
+        == "María es hijo o hija de Carmen (según un familiar)."
     )
     assert (
         render_contract(
@@ -3681,7 +4051,7 @@ def test_b3_2_template_compatibility_without_corpus_changes() -> None:
                 target_name="Carmen",
             )
         ).text
-        == "Carmen es la madre de María (según un familiar)."
+        == "Carmen es madre o padre de María (según un familiar)."
     )
 
     activity_text = render_contract(_b3_2_memory_activity_contract()).text
