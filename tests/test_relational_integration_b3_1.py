@@ -53,6 +53,7 @@ from app.schemas.memory import MemoryCreate, MemoryPersonCreate
 from app.schemas.person import PersonCreate
 from app.schemas.relationship import RelationshipCreate
 from app.security import issue_chat_session_cookie
+from app.services.answer_contract_builder import AnswerContractBuilder
 from app.services.authorized_scope import build_authorized_scope
 from app.services.chat_session import validate_chat_session_cookie
 from app.services.conversation import ConversationService
@@ -108,6 +109,18 @@ async def _protected_service(
         authorized_profile_id=resolution.profile.id,
     )
     return service, capture
+
+
+def _capture_builder_contexts(monkeypatch: pytest.MonkeyPatch) -> list:
+    contexts = []
+    original = AnswerContractBuilder.build
+
+    def spy(self, build_input):
+        contexts.append(build_input.context)
+        return original(self, build_input)
+
+    monkeypatch.setattr(AnswerContractBuilder, "build", spy)
+    return contexts
 
 
 async def _add_residence_for_maria(
@@ -353,10 +366,12 @@ async def test_participant_adapter_abstains_for_truncated_and_indeterminate_repo
 
 
 async def test_protected_relation_person_answers_maria_with_truthful_sources(
-    db_session: AsyncSession, natural_demo: NaturalDemoUniverse
+    db_session: AsyncSession,
+    natural_demo: NaturalDemoUniverse,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    capture = _CapturingResponder()
-    service, _ = await _protected_service(db_session, capture)
+    contexts = _capture_builder_contexts(monkeypatch)
+    service, _ = await _protected_service(db_session)
     result = await service.handle_user_message("¿Quién es la hija de Carmen?")
 
     assert result.intent == Intent.person_query
@@ -373,7 +388,7 @@ async def test_protected_relation_person_answers_maria_with_truthful_sources(
         for source in result.sources
     )
     assert ("fact", "verified_fact") not in source_kinds
-    context = capture.contexts[-1]
+    context = contexts[-1]
     assert context.relational_pattern == "relation_person"
     assert context.person is not None
     assert context.person.id == natural_demo.person_ids["carmen"]
@@ -455,10 +470,12 @@ async def test_protected_relation_person_ambiguous_anchor_does_not_pick(
 
 
 async def test_protected_memory_participants_use_lexical_activity_and_memory_sources(
-    db_session: AsyncSession, natural_demo: NaturalDemoUniverse
+    db_session: AsyncSession,
+    natural_demo: NaturalDemoUniverse,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    capture = _CapturingResponder()
-    service, _ = await _protected_service(db_session, capture)
+    contexts = _capture_builder_contexts(monkeypatch)
+    service, _ = await _protected_service(db_session)
     result = await service.handle_user_message("¿Con quién iba Antonio a pescar?")
 
     assert result.intent == Intent.memory_query
@@ -476,7 +493,7 @@ async def test_protected_memory_participants_use_lexical_activity_and_memory_sou
         source.entity_id == natural_demo.memory_ids["fishing"]
         for source in result.sources
     )
-    context = capture.contexts[-1]
+    context = contexts[-1]
     assert context.relational_pattern == "memory_participant_activity"
     assert context.person is not None
     assert context.person.id == natural_demo.person_ids["antonio"]
@@ -537,7 +554,9 @@ async def test_memory_participants_exclude_role_none_and_event_only_participants
 
 
 async def test_memory_participants_dedupe_targets_and_preserve_all_evidence(
-    db_session: AsyncSession, natural_demo: NaturalDemoUniverse
+    db_session: AsyncSession,
+    natural_demo: NaturalDemoUniverse,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     second = await MemoryRepository(db_session).create(
         MemoryCreate(
@@ -556,8 +575,8 @@ async def test_memory_participants_dedupe_targets_and_preserve_all_evidence(
             ],
         )
     )
-    capture = _CapturingResponder()
-    service, _ = await _protected_service(db_session, capture)
+    contexts = _capture_builder_contexts(monkeypatch)
+    service, _ = await _protected_service(db_session)
     result = await service.handle_user_message("¿Con quién iba Antonio a pescar?")
 
     assert result.answer.count("Paco Navarro") >= 1
@@ -568,7 +587,7 @@ async def test_memory_participants_dedupe_targets_and_preserve_all_evidence(
         natural_demo.memory_ids["fishing"],
         second.id,
     }
-    related_ids = [person.id for person in capture.contexts[-1].related_people]
+    related_ids = [person.id for person in contexts[-1].related_people]
     assert related_ids == [natural_demo.person_ids["paco"]]
 
 
@@ -578,11 +597,13 @@ async def test_memory_participants_dedupe_targets_and_preserve_all_evidence(
 
 
 async def test_protected_related_fact_answers_target_not_anchor_and_persists_dependencies(
-    db_session: AsyncSession, natural_demo: NaturalDemoUniverse
+    db_session: AsyncSession,
+    natural_demo: NaturalDemoUniverse,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     residence_id = await _add_residence_for_maria(db_session, natural_demo)
-    capture = _CapturingResponder()
-    service, _ = await _protected_service(db_session, capture)
+    contexts = _capture_builder_contexts(monkeypatch)
+    service, _ = await _protected_service(db_session)
     result = await service.handle_user_message("¿Dónde vive la hija de Carmen?")
 
     assert result.intent == Intent.fact_query
@@ -602,7 +623,7 @@ async def test_protected_related_fact_answers_target_not_anchor_and_persists_dep
         source.entity_id == natural_demo.relationship_ids["maria_carmen"]
         for source in result.sources
     )
-    context = capture.contexts[-1]
+    context = contexts[-1]
     assert context.relational_pattern == "related_fact"
     assert context.person is not None
     assert context.person.id == natural_demo.person_ids["maria"]
@@ -791,7 +812,8 @@ async def test_provider_related_fact_forces_hop_and_fact_dependency_sources(
         result = await service.handle_user_message("¿Dónde vive la hija de Carmen?")
 
     assert result.intent == Intent.fact_query
-    assert result.answer == "Alicante."
+    assert "Alicante" in result.answer
+    assert "Sobre María" in result.answer
     source_keys = {
         (source.entity_type, str(source.entity_id), source.usage_type)
         for source in result.sources

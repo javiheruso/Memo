@@ -54,6 +54,7 @@ class VerifiedInterpreterRoute:
 
     route: RouteResult
     resolution: Resolution
+    resolution_records: tuple[object, ...] = ()
 
 
 class InterpreterVerifier:
@@ -80,7 +81,7 @@ class InterpreterVerifier:
             )
             return None
 
-        resolution = await self._resolver.resolve(suggestion.term)
+        resolution, records = await self._resolver.resolve_with_records(suggestion.term)
         if resolution.kind == ResolutionKind.not_found:
             return None
 
@@ -92,6 +93,7 @@ class InterpreterVerifier:
                     subject_origin=SubjectOrigin.explicit,
                 ),
                 resolution=resolution,
+                resolution_records=records,
             )
 
         if suggestion.fact_topic is None:
@@ -111,6 +113,7 @@ class InterpreterVerifier:
                 subject_origin=SubjectOrigin.explicit,
             ),
             resolution=resolution,
+            resolution_records=records,
         )
 
 

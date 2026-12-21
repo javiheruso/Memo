@@ -53,6 +53,18 @@ class EntityResolver:
     def __init__(self, person_repository: PersonRepository) -> None:
         self._person_repository = person_repository
 
-    async def resolve(self, term: str) -> Resolution:
+    async def resolve_with_records(
+        self, term: str
+    ) -> tuple[Resolution, tuple[object, ...]]:
+        """Resolve a term and retain the original matched Person records.
+
+        Uses the same single repository lookup as :meth:`resolve`; the records
+        are returned so a caller can pair them with an already-built context
+        without issuing any additional query.
+        """
         people = await self._person_repository.search_by_name(term)
-        return Resolution.from_people(term, people)
+        return Resolution.from_people(term, people), tuple(people)
+
+    async def resolve(self, term: str) -> Resolution:
+        resolution, _records = await self.resolve_with_records(term)
+        return resolution

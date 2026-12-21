@@ -11,7 +11,10 @@ from app.schemas.media import MediaCreate
 
 class MediaRepository(SQLRepository[Media]):
     model = Media
-    load_options = (selectinload(Media.people), joinedload(Media.source))
+    load_options = (
+        selectinload(Media.people).joinedload(MediaPerson.person),
+        joinedload(Media.source),
+    )
 
     async def create(self, data: MediaCreate) -> Media:
         media_type = (

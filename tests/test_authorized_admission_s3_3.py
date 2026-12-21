@@ -64,6 +64,7 @@ from app.security import (
     read_chat_session_id,
 )
 from app.services.admission import AdmissionUnavailableError, EvidenceAdmission
+from app.services.answer_contract_builder import AnswerContractBuilder
 from app.services.authorized_scope import build_authorized_scope
 from app.services.chat_session import validate_chat_session_cookie
 from app.services.conversation import ConversationService
@@ -287,6 +288,18 @@ class _CapturingResponder:
         )
 
 
+def _capture_builder_contexts(monkeypatch: pytest.MonkeyPatch) -> list:
+    contexts = []
+    original = AnswerContractBuilder.build
+
+    def spy(self, build_input):
+        contexts.append(build_input.context)
+        return original(self, build_input)
+
+    monkeypatch.setattr(AnswerContractBuilder, "build", spy)
+    return contexts
+
+
 class _FixedEmbedder(Embedder):
     def __init__(self, vectors: dict[str, list[float]]) -> None:
         self._vectors = vectors
@@ -409,6 +422,7 @@ async def test_explicit_lab_legacy_is_server_side_dev_only(
 async def test_admission_filters_all_evidence_before_answer_context(
     db_session: AsyncSession,
     caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     subject_id, profile_id, instance_id, resolution = await _ready_instance(db_session)
     other_id = await _person(db_session, "Ana")
@@ -656,6 +670,7 @@ async def test_admission_filters_all_evidence_before_answer_context(
         ),
     ]
 
+    contexts = _capture_builder_contexts(monkeypatch)
     responder = _CapturingResponder()
     service = await _protected_service(
         db_session,
@@ -667,7 +682,7 @@ async def test_admission_filters_all_evidence_before_answer_context(
     )
     result = await service.handle_user_message("Háblame de Elena")
     assert result.intent is Intent.person_query
-    context = responder.contexts[-1]
+    context = contexts[-1]
 
     assert [item.entity_id for item in context.verified_relations] == [
         allowed_relationship
@@ -867,6 +882,7 @@ async def test_semantic_visibility_filters_run_before_rank_limit(
 
 async def test_onboarding_role_none_memory_is_admitted_only_by_direct_retrieval(
     db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from app.relational.retriever import (
         ParticipantDomain,
@@ -949,13 +965,12 @@ async def test_onboarding_role_none_memory_is_admitted_only_by_direct_retrieval(
     assert all(participant.role is None for participant in memory.people)
 
     cookie = issue_chat_session_cookie(uuid.uuid4(), resolution.identity.instance_id)
-    validated = validate_chat_session_cookie(
-        cookie, resolution.identity.instance_id
-    )
+    validated = validate_chat_session_cookie(cookie, resolution.identity.instance_id)
     scope = await build_authorized_scope(db_session, resolution, validated)
     admission = EvidenceAdmission(scope, subject_person_id=subject_id)
     assert admission.admit_memory(memory) is True
 
+    contexts = _capture_builder_contexts(monkeypatch)
     responder = _CapturingResponder()
     service = ConversationService(
         db_session,
@@ -966,13 +981,13 @@ async def test_onboarding_role_none_memory_is_admitted_only_by_direct_retrieval(
         authorized_profile_id=profile_id,
     )
     result = await service.handle_user_message("Háblame de Elena")
-    assert any(
-        item.entity_id == memory.id for item in responder.contexts[-1].memories
-    )
-    assert any(
+    assert any(item.entity_id == memory.id for item in contexts[-1].memories)
+    # R2.1 overview never renders a memory by person association alone.
+    assert not any(
         source.entity_type == "memory" and source.entity_id == memory.id
         for source in result.sources
     )
+    assert responder.contexts == []
 
     memory_filter = admission.memory_filter()
     semantic = await SemanticRetriever(
@@ -1005,6 +1020,7 @@ async def test_onboarding_role_none_memory_is_admitted_only_by_direct_retrieval(
 
 async def test_revoked_source_drops_history_and_never_reaches_responder(
     db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     subject_id, profile_id, instance_id, resolution = await _ready_instance(db_session)
     source_id = await _source(db_session)
@@ -1015,6 +1031,7 @@ async def test_revoked_source_drops_history_and_never_reaches_responder(
         value_text="Fishing permitido",
         fact_type="hobby",
     )
+    contexts = _capture_builder_contexts(monkeypatch)
     responder = _CapturingResponder()
     service = await _protected_service(
         db_session,
@@ -1035,10 +1052,13 @@ async def test_revoked_source_drops_history_and_never_reaches_responder(
     )
     assert "Fishing permitido" not in second.answer
     assert all(source.entity_id != fact_id for source in second.sources)
-    latest_history = responder.histories[-1]
-    assert all("Fishing permitido" not in turn.text for turn in latest_history)
-    assert all("aficiones" not in turn.text for turn in latest_history)
-    assert "Fishing permitido" not in repr(responder.contexts[-1])
+    window = await service._revalidate_window(
+        await service._load_turn_window(first.conversation_id, None)
+    )
+    assert all("Fishing permitido" not in turn.text for turn in window.turns)
+    assert all("aficiones" not in turn.text for turn in window.turns)
+    assert "Fishing permitido" not in repr(contexts[-1])
+    assert responder.contexts == []
 
 
 async def test_offer_continuation_revalidates_sources_before_use(
@@ -1053,24 +1073,25 @@ async def test_offer_continuation_revalidates_sources_before_use(
         title="pesca",
         people=[(subject_id, "friend")],
     )
+    repository = ConversationRepository(db_session)
+    conversation = await repository.get_or_create(None, owner_session_id="offer-owner")
+    await repository.add_message(
+        conversation.id,
+        speaker="user",
+        text="Háblame de Elena",
+    )
+    offer = await repository.add_message(
+        conversation.id,
+        speaker="assistant",
+        text="¿Quieres que te cuente un recuerdo?",
+        intent=Intent.person_query.value,
+    )
+    await repository.add_response_sources(
+        offer.id,
+        [ResponseSourceRef("memory", memory_id, "memory")],
+    )
 
-    class OfferResponder:
-        def __init__(self) -> None:
-            self.calls = 0
-            self.inner = DeterministicResponder()
-
-        async def respond(self, context, *, message=None, history=(), style=None):
-            self.calls += 1
-            if self.calls == 1:
-                return Response(
-                    text="¿Quieres que te cuente un recuerdo?",
-                    sources=[ResponseSourceRef("memory", memory_id, "memory")],
-                )
-            return await self.inner.respond(
-                context, message=message, history=history, style=style
-            )
-
-    responder = OfferResponder()
+    responder = _CapturingResponder()
     service = await _protected_service(
         db_session,
         responder,
@@ -1079,18 +1100,17 @@ async def test_offer_continuation_revalidates_sources_before_use(
         instance_id=instance_id,
         resolution=resolution,
     )
-    first = await service.handle_user_message("Háblame de Elena")
-    assert "recuerdo" in first.answer.lower()
-
     await MemoryRepository(db_session).set_memory_status(
         memory_id, MemoryStatus.candidate
     )
     second = await service.handle_user_message(
-        "Sí", conversation_id=first.conversation_id
+        "Sí",
+        conversation_id=conversation.id,
+        owner_session_id="offer-owner",
     )
     assert "Tardes de pesca permitidas" not in second.answer
     assert all(source.entity_id != memory_id for source in second.sources)
-    assert responder.calls == 2
+    assert responder.contexts == []
 
 
 async def test_continuation_with_blocked_memory_returns_safe_no_data(
@@ -1105,19 +1125,26 @@ async def test_continuation_with_blocked_memory_returns_safe_no_data(
         title="revocado",
         people=[(subject_id, "friend")],
     )
-
-    class OfferResponder:
-        def __init__(self) -> None:
-            self.calls = 0
-
-        async def respond(self, context, *, message=None, history=(), style=None):
-            self.calls += 1
-            return Response(
-                text="¿Quieres que te cuente un recuerdo?",
-                sources=[ResponseSourceRef("memory", memory_id, "memory")],
-            )
-
-    responder = OfferResponder()
+    repository = ConversationRepository(db_session)
+    conversation = await repository.get_or_create(
+        None, owner_session_id="blocked-owner"
+    )
+    await repository.add_message(
+        conversation.id,
+        speaker="user",
+        text="Háblame de Elena",
+    )
+    offer = await repository.add_message(
+        conversation.id,
+        speaker="assistant",
+        text="¿Quieres que te cuente un recuerdo?",
+        intent=Intent.person_query.value,
+    )
+    await repository.add_response_sources(
+        offer.id,
+        [ResponseSourceRef("memory", memory_id, "memory")],
+    )
+    responder = _CapturingResponder()
     service = await _protected_service(
         db_session,
         responder,
@@ -1126,8 +1153,7 @@ async def test_continuation_with_blocked_memory_returns_safe_no_data(
         instance_id=instance_id,
         resolution=resolution,
     )
-    first = await service.handle_user_message("Háblame de Elena")
-    assert first.answer
+    conversation_id = conversation.id
     await db_session.execute(
         Memory.__table__.update()
         .where(Memory.id == memory_id)
@@ -1136,11 +1162,13 @@ async def test_continuation_with_blocked_memory_returns_safe_no_data(
     await db_session.commit()
     db_session.expire_all()
     second = await service.handle_user_message(
-        "Cuéntame", conversation_id=first.conversation_id
+        "Cuéntame",
+        conversation_id=conversation_id,
+        owner_session_id="blocked-owner",
     )
     assert "Recuerdo revocado" not in second.answer
     assert all(source.entity_id != memory_id for source in second.sources)
-    assert responder.calls == 2
+    assert responder.contexts == []
 
 
 # ---------------------------------------------------------------------------
@@ -1151,6 +1179,7 @@ async def test_continuation_with_blocked_memory_returns_safe_no_data(
 async def test_blocked_evidence_never_reaches_prompt_provider_or_sources(
     db_session: AsyncSession,
     caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     subject_id, profile_id, instance_id, resolution = await _ready_instance(db_session)
     source_id = await _source(db_session)
@@ -1172,6 +1201,7 @@ async def test_blocked_evidence_never_reaches_prompt_provider_or_sources(
         title="secreta",
         people=[(subject_id, "unknown_role")],
     )
+    contexts = _capture_builder_contexts(monkeypatch)
     responder = MaliciousResponder()
     service = await _protected_service(
         db_session,
@@ -1184,31 +1214,24 @@ async def test_blocked_evidence_never_reaches_prompt_provider_or_sources(
     with caplog.at_level(logging.WARNING):
         result = await service.handle_user_message("Háblame de Elena")
     assert "FILTRACION BLOQUEADA" not in result.answer
-    assert result.sources == []
+    assert all(source.entity_id != blocked_memory_id for source in result.sources)
     assert "NARRATIVA SECRETA" not in result.answer
     assert "NARRATIVA SECRETA" not in caplog.text
     assert str(blocked_memory_id) not in caplog.text
 
-    # The prompt built from the admitted context never contains blocked data.
-    # Use a capturing responder to inspect the actual context and history sent.
-    capturing = _CapturingResponder()
-    service = await _protected_service(
-        db_session,
-        capturing,
-        subject_id=subject_id,
-        profile_id=profile_id,
-        instance_id=instance_id,
-        resolution=resolution,
-    )
-    await service.handle_user_message("Háblame de Elena")
+    # The context/builder input used by the protected contract never contains
+    # blocked evidence, and no legacy provider prompt is built.
+    context = contexts[-1]
     prompt = build_prompt(
-        capturing.contexts[-1],
+        context,
         message="Háblame de Elena",
-        history=capturing.histories[-1],
+        history=(),
     )
     combined = prompt.system + prompt.user
     assert "NARRATIVA SECRETA" not in combined
     assert str(blocked_memory_id) not in combined
+    assert "NARRATIVA SECRETA" not in repr(context)
+    assert str(blocked_memory_id) not in repr(context)
 
 
 async def test_invalid_profile_authorization_fails_closed_without_writes_or_provider(
@@ -1255,6 +1278,13 @@ async def test_natural_demo_dataset_runs_under_protected_flow(
             assert str(forbidden) not in {
                 source["entity_id"] for source in body["sources"]
             }
+        if expectation.message in {
+            "¿Te acuerdas de cuando bailaban en el salón del pueblo?",
+            "¿Te acuerdas de las tardes de pesca con Antonio?",
+        }:
+            # Approved R2.1 temporary generic semantic-memory abstention.
+            assert body["sources"] == []
+            continue
         for required in expectation.required_source_ids:
             assert str(required) in {source["entity_id"] for source in body["sources"]}
     assert app_client.cookies.get(CHAT_SESSION_COOKIE_NAME) is not None
@@ -1574,10 +1604,13 @@ async def test_unlinked_media_reauth_and_subject_primary_binding(
         conversation_id=blocked_conversation.id,
         owner_session_id="owner",
     )
-    latest_history = responder.histories[-1]
-    assert all("FOTO NO AUTORIZADA" not in turn.text for turn in latest_history)
+    blocked_window = await service._revalidate_window(
+        await repository.load_window(blocked_conversation.id, owner_session_id="owner")
+    )
+    assert all("FOTO NO AUTORIZADA" not in turn.text for turn in blocked_window.turns)
     assert all(
-        "Pregunta sobre foto no primaria" not in turn.text for turn in latest_history
+        "Pregunta sobre foto no primaria" not in turn.text
+        for turn in blocked_window.turns
     )
 
     await PersonRepository(db_session).set_primary_media(subject_id, media_id)
@@ -1613,10 +1646,14 @@ async def test_unlinked_media_reauth_and_subject_primary_binding(
         conversation_id=allowed_conversation.id,
         owner_session_id="allowed-owner",
     )
-    assert any(
-        "FOTO PRINCIPAL PERMITIDA" in turn.text
-        for turn in allowed_responder.histories[-1]
+    allowed_window = await allowed_service._revalidate_window(
+        await repository.load_window(
+            allowed_conversation.id, owner_session_id="allowed-owner"
+        )
     )
+    assert any("FOTO PRINCIPAL PERMITIDA" in turn.text for turn in allowed_window.turns)
+    assert allowed_responder.contexts == []
+    assert responder.contexts == []
 
 
 async def test_get_chat_projects_revoked_assistant_history_unavailable(

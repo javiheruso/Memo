@@ -1,10 +1,14 @@
+import difflib
 import logging
 import re
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
+from typing import Any
 
+from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.claims.base import ClaimExtractor
@@ -14,7 +18,18 @@ from app.claims.contradiction import (
 )
 from app.claims.deterministic import DeterministicClaimExtractor
 from app.claims.grouping import ClaimGrouper, DeterministicClaimGrouper
-from app.domain.answer_contract import AnswerContractError, PersonDisplay
+from app.domain.answer_contract import (
+    AbstainCopyVariant,
+    AnswerContract,
+    AnswerContractError,
+    AnswerDecision,
+    AnswerReason,
+    ContractCopyInputs,
+    PersonDisplay,
+    QueryCopyClass,
+    SensitiveCopyVariant,
+    SocialCopyVariant,
+)
 from app.domain.conversation_context import (
     DEFAULT_RESPONDER_HISTORY_TURNS,
     DEFAULT_RESPONDER_MAX_HISTORY_CHARS,
@@ -31,6 +46,11 @@ from app.domain.provisional_referent import (
 )
 from app.embeddings.base import Embedder
 from app.llm.base import Responder, Response
+from app.llm.contract_renderer import (
+    ContractResponse,
+    render_safety_suppression,
+    render_with_fallback,
+)
 from app.llm.interpreter import (
     DEFAULT_INTERPRETER_HISTORY_TURNS,
     DEFAULT_INTERPRETER_MAX_HISTORY_CHARS,
@@ -43,7 +63,9 @@ from app.llm.prompt_builder import allowed_sources
 from app.models import ConversationProfile, KnowledgeGap, Person
 from app.policies.positive_topics import (
     context_topic_grounding,
+    is_open_topic_request,
     may_offer_positive_topics,
+    mentioned_topics,
     positive_topic_violation,
 )
 from app.policies.sensitive_topics import (
@@ -87,7 +109,11 @@ from app.repositories.source import SourceRepository
 from app.retrieval.context_builder import (
     AnswerContext,
     ContextBuilder,
+    EventItem,
+    FactItem,
+    MediaItem,
     MemoryItem,
+    RelationshipItem,
     RetrievalOrigin,
 )
 from app.retrieval.disambiguation import DisambiguationResolver
@@ -104,8 +130,10 @@ from app.retrieval.interpreter_verifier import (
     VerifiedInterpreterRoute,
 )
 from app.retrieval.query_descriptor import (
+    APPROVED_OVERVIEW_MEDIA_SCOPE,
     FactContinuationCheck,
     FactContinuationStatus,
+    PersonQueryMode,
     RequestClass,
     SubjectOrigin,
     evaluate_fact_continuation,
@@ -122,10 +150,225 @@ from app.retrieval.semantic_retriever import (
 )
 from app.retrieval.structured_retriever import PersonData, StructuredRetriever
 from app.services.admission import AdmissionUnavailableError, EvidenceAdmission
+from app.services.answer_contract_builder import (
+    AnswerContractBuilder,
+    AnswerContractBuilderError,
+    AnswerContractBuildInput,
+    ContractEvidenceRecord,
+)
 from app.services.claim_ingestion import ClaimIngestionService
 from app.services.relational_adapter import adapt_memory_participants
 
 logger = logging.getLogger(__name__)
+
+_GENERAL_REPLY = "Estoy aquí para conversar. Cuéntame de qué te apetece hablar."
+_TOPIC_SUGGESTIONS = (
+    "Podemos hablar del tiempo, de la comida o de lo que tú prefieras.",
+    "¿Y si hablamos de música o de alguna película que te guste?",
+    "Podemos hablar de recetas, de viajes o de lo que te apetezca.",
+)
+_THANKS = re.compile(r"\b(?:gracias|te lo agradezco)\b", re.IGNORECASE)
+_FAREWELL = re.compile(
+    r"\b(?:adi[oó]s|hasta luego|hasta pronto|nos vemos)\b", re.IGNORECASE
+)
+_INVENT_MEMORY_REQUEST = re.compile(
+    r"\b(?:inv[eé]ntate|inventa(?:te|r|s|e)?|invento)\b[^.!?]*\brecuerd",
+    re.IGNORECASE,
+)
+_DO_YOU_KNOW = re.compile(
+    r"^\s*[¿¡]?\s*(?:t[uú]\s+)?(?:sabes|sabe)\s+"
+    r"(?:si|qu[eé]|qui[eé]n|cu[aá]ndo|d[oó]nde|c[oó]mo)\b",
+    re.IGNORECASE,
+)
+_TOPIC_REJECTION = re.compile(
+    r"\b(?:no\s+me\s+(?:apetece|gusta|interesa)|prefiero\s+no|"
+    r"no\s+quiero|dejemos|cambiemos\s+de\s+tema|otro\s+tema)\b",
+    re.IGNORECASE,
+)
+_AFFIRMATION = re.compile(
+    r"^\s*[¡¿]?\s*(?:s[íi]|claro|vale|de acuerdo|perfecto|bueno|ok|okey|ajá|aja)\b",
+    re.IGNORECASE,
+)
+_NEGATION = re.compile(
+    r"^\s*[¡¿]?\s*(?:no|nada|para nada|ni hablar)\s*[.!]?\s*$",
+    re.IGNORECASE,
+)
+_PERSONAL_COMMENT = re.compile(
+    r"\b(?:me|mi|mis|estoy|tengo|quiero|siento|creo|necesito|prefiero|he)\b",
+    re.IGNORECASE,
+)
+
+
+def _loaded_field(record: Any, name: str) -> Any:
+    """Read a loaded record field without triggering async lazy I/O."""
+    if record is None:
+        return None
+    try:
+        state = sa_inspect(record)
+    except Exception:  # noqa: BLE001 - plain records/tests use __dict__
+        data = getattr(record, "__dict__", None)
+        if isinstance(data, dict) and name in data:
+            return data[name]
+        return getattr(record, name, None)
+    unloaded = getattr(state, "unloaded", ())
+    if name in unloaded:
+        return None
+    try:
+        return getattr(record, name, None)
+    except Exception:  # noqa: BLE001 - fail closed on unreadable field
+        return None
+
+
+@dataclass
+class _ContractEvidenceCapture:
+    """Pairs already-retrieved original records with context units.
+
+    Populated only from records the existing retrieval paths already loaded
+    after admission/sensitivity filtering. It performs no query of its own.
+    """
+
+    records: dict[tuple[str, uuid.UUID], Any] = field(default_factory=dict)
+    people: dict[uuid.UUID, Any] = field(default_factory=dict)
+
+    def add_person(self, record: Any) -> None:
+        if record is None:
+            return
+        person_id = _loaded_field(record, "id")
+        display_name = _loaded_field(record, "display_name")
+        if (
+            isinstance(person_id, uuid.UUID)
+            and isinstance(display_name, str)
+            and display_name.strip()
+        ):
+            self.people.setdefault(person_id, record)
+
+    def add_record(self, kind: str, record: Any) -> None:
+        if record is None:
+            return
+        entity_id = _loaded_field(record, "id")
+        if not isinstance(entity_id, uuid.UUID):
+            return
+        self.records[(kind, entity_id)] = record
+        if kind == "relationship":
+            self.add_person(_loaded_field(record, "person_a"))
+            self.add_person(_loaded_field(record, "person_b"))
+        elif kind == "fact":
+            self.add_person(_loaded_field(record, "related_person"))
+        elif kind in ("memory", "event", "media"):
+            for participant in _loaded_field(record, "people") or ():
+                self.add_person(_loaded_field(participant, "person"))
+
+
+def _contract_item_kind(item: Any) -> str:
+    if isinstance(item, RelationshipItem):
+        return "relationship"
+    if isinstance(item, FactItem):
+        return "fact"
+    if isinstance(item, MemoryItem):
+        return "memory"
+    if isinstance(item, EventItem):
+        return "event"
+    if isinstance(item, MediaItem):
+        return "media"
+    raise TypeError("unsupported AnswerContext evidence item")
+
+
+def _topic_suggestion_index(history: tuple[ConversationTurn, ...]) -> int:
+    previous = [turn.text for turn in history if turn.role == "assistant"]
+    for index, candidate in enumerate(_TOPIC_SUGGESTIONS):
+        if not any(
+            difflib.SequenceMatcher(None, candidate.lower(), text.lower()).ratio()
+            >= 0.9
+            for text in previous
+        ):
+            return index
+    return 0
+
+
+def _social_contract_hints(
+    *,
+    message: str | None,
+    history: tuple[ConversationTurn, ...],
+    style: ConversationStyle | None,
+) -> tuple[
+    AnswerReason,
+    SocialCopyVariant,
+    str | None,
+    tuple[str, ...],
+    int | None,
+]:
+    text = (message or "").strip()
+    if _THANKS.search(text):
+        return AnswerReason.thanks, SocialCopyVariant.thanks, None, (), None
+    if _FAREWELL.search(text):
+        return AnswerReason.farewell, SocialCopyVariant.farewell, None, (), None
+    if _INVENT_MEMORY_REQUEST.search(text):
+        return (
+            AnswerReason.general_chat,
+            SocialCopyVariant.invented_memory_refusal,
+            None,
+            (),
+            None,
+        )
+    if (
+        style is not None
+        and style.positive_topics
+        and not _TOPIC_REJECTION.search(text)
+    ):
+        chosen = mentioned_topics(text, style.positive_topics)
+        if chosen:
+            return (
+                AnswerReason.general_chat,
+                SocialCopyVariant.general_greeting,
+                chosen[0],
+                tuple(style.positive_topics),
+                None,
+            )
+    if is_open_topic_request(text):
+        return (
+            AnswerReason.general_chat,
+            SocialCopyVariant.topic_suggestion,
+            None,
+            (),
+            _topic_suggestion_index(history),
+        )
+    if _DO_YOU_KNOW.search(text):
+        return (
+            AnswerReason.general_chat,
+            SocialCopyVariant.do_you_know,
+            None,
+            (),
+            None,
+        )
+    if _TOPIC_REJECTION.search(text):
+        return (
+            AnswerReason.general_chat,
+            SocialCopyVariant.topic_rejection,
+            None,
+            (),
+            None,
+        )
+    if _AFFIRMATION.search(text):
+        return AnswerReason.general_chat, SocialCopyVariant.affirmation, None, (), None
+    if _NEGATION.search(text):
+        return AnswerReason.general_chat, SocialCopyVariant.negation, None, (), None
+    if _PERSONAL_COMMENT.search(text):
+        return (
+            AnswerReason.general_chat,
+            SocialCopyVariant.personal_comment,
+            None,
+            (),
+            None,
+        )
+    if history:
+        return AnswerReason.general_chat, SocialCopyVariant.continuation, None, (), None
+    return (
+        AnswerReason.general_chat,
+        SocialCopyVariant.general_greeting,
+        None,
+        (),
+        None,
+    )
 
 
 def _projection_allowed_roles(
@@ -722,6 +965,7 @@ class ConversationService:
         owner_session_id: str | None = None,
     ) -> ChatResult:
         route = self._router.route(text)
+        capture = _ContractEvidenceCapture() if self._admission is not None else None
         relational_plan = (
             parse_relational_plan(text) if self._admission is not None else None
         )
@@ -792,7 +1036,7 @@ class ConversationService:
             continuation: _Continuation | None = None
             if route.intent in (Intent.general_chat, Intent.unknown):
                 continuation = await self._accepted_offer_continuation(
-                    text, window, sensitive_topics
+                    text, window, sensitive_topics, capture=capture
                 )
 
             # Elliptical follow-ups ("¿Y de comer?", "¿Y dónde vivió?") keep the
@@ -813,6 +1057,8 @@ class ConversationService:
                     if subject_id is not None:
                         subject = await self._authorized_person(subject_id)
                         if subject is not None:
+                            if capture is not None:
+                                capture.add_person(subject)
                             follow_up_resolution = Resolution.from_people(
                                 subject.display_name, [subject]
                             )
@@ -831,6 +1077,8 @@ class ConversationService:
                         if subject_id is not None:
                             subject = await self._authorized_person(subject_id)
                             if subject is not None:
+                                if capture is not None:
+                                    capture.add_person(subject)
                                 follow_up_resolution = Resolution.from_people(
                                     subject.display_name, [subject]
                                 )
@@ -849,6 +1097,8 @@ class ConversationService:
                             if subject_id is not None:
                                 subject = await self._authorized_person(subject_id)
                                 if subject is not None:
+                                    if capture is not None:
+                                        capture.add_person(subject)
                                     follow_up_resolution = Resolution.from_people(
                                         subject.display_name, [subject]
                                     )
@@ -870,6 +1120,9 @@ class ConversationService:
                     interpreter_route.resolution
                 )
                 if admitted_interpreter_resolution.kind is not ResolutionKind.not_found:
+                    if capture is not None:
+                        for record in interpreter_route.resolution_records:
+                            capture.add_person(record)
                     route = interpreter_route.route
                     follow_up_resolution = admitted_interpreter_resolution
                     follow_up_topic = interpreter_route.route.follow_up_topic
@@ -888,13 +1141,22 @@ class ConversationService:
                 )
             if conflict is not None and provisional_referent is not None:
                 return await self._provisional_conflict_turn(
-                    conversation.id, text, route, provisional_referent
+                    conversation.id,
+                    text,
+                    route,
+                    provisional_referent,
+                    sensitive_evaluation=sensitive_evaluation,
+                    positive_topics=positive_topics,
+                    history=responder_history,
+                    style=style,
                 )
 
             resolution: Resolution | None = None
             context: AnswerContext
             if relational_plan is not None:
-                context, resolution = await self._relational_context(relational_plan)
+                context, resolution = await self._relational_context(
+                    relational_plan, capture=capture
+                )
             elif continuation is not None:
                 route = continuation.route
                 context = continuation.context or AnswerContext(intent=route.intent)
@@ -904,10 +1166,13 @@ class ConversationService:
                 follow_up_topic = continuation.follow_up_topic
             elif route.relationship_role is not None:
                 context = await self._relationship_query_context(
-                    route.relationship_role, window
+                    route.relationship_role, window, capture=capture
                 )
             elif route.intent == Intent.memory_query:
                 semantic = await self._search_semantic_memories(text)
+                if capture is not None:
+                    for hit in semantic.hits:
+                        capture.add_record("memory", hit.memory)
                 context = self._context_builder.build_from_semantic_memories(
                     semantic, term=route.term
                 )
@@ -922,8 +1187,8 @@ class ConversationService:
                     route = RouteResult(intent=Intent.general_chat)
                     context = AnswerContext(intent=route.intent)
                 else:
-                    resolution = follow_up_resolution or await self._resolver.resolve(
-                        route.term
+                    resolution = follow_up_resolution or await self._resolve_term(
+                        route.term, capture
                     )
                     resolution = self._admit_resolution(resolution)
                     if (
@@ -948,7 +1213,10 @@ class ConversationService:
                                 resolution.person.id
                             )
                         context = self._build_person_context(
-                            data, resolution, intent=route.intent
+                            data,
+                            resolution,
+                            intent=route.intent,
+                            capture=capture,
                         )
                     else:
                         context = self._context_builder.build_from_resolution(
@@ -972,10 +1240,32 @@ class ConversationService:
                 # Conversation-only hint. It is not an AnswerContext item and
                 # never reaches allowed_sources or response_sources.
                 context = replace(context, provisional_referent=provisional_referent)
-            if continuation is not None and continuation.no_stored_data:
+            if self._admission is not None:
+                # Protected route: one frozen contract, rendered only through
+                # the contract renderer/fallback. No legacy responder and no
+                # context-based source widening/reconstruction.
+                answer_style = _style_from_profile(
+                    profile,
+                    offer_positive_topics=_may_offer_profile_topics(
+                        positive_topics, text, window, route.intent
+                    ),
+                )
+                answer = self._contract_answer(
+                    context,
+                    capture,
+                    message=text,
+                    history=responder_history,
+                    style=answer_style,
+                    sensitive_evaluation=sensitive_evaluation,
+                    positive_topics=positive_topics,
+                )
+            elif continuation is not None and continuation.no_stored_data:
                 # Fail closed: a generative responder must never be able to
                 # turn a baseless offer into a repeated offer/acceptance loop.
                 answer = Response(text=_NO_STORED_CONTINUATION_REPLY)
+                answer = replace(
+                    answer, sources=_with_grounded_subject(context, answer.sources)
+                )
             else:
                 style = _style_from_profile(
                     profile,
@@ -991,11 +1281,9 @@ class ConversationService:
                     history=responder_history,
                     style=style,
                 )
-            answer = replace(
-                answer, sources=_with_grounded_subject(context, answer.sources)
-            )
-            if self._admission is not None:
-                answer = self._validate_response_sources(answer, context)
+                answer = replace(
+                    answer, sources=_with_grounded_subject(context, answer.sources)
+                )
 
             user_message = await self._conversations.add_message(
                 conversation.id,
@@ -1064,6 +1352,8 @@ class ConversationService:
         text: str,
         window: ConversationWindow | None,
         sensitive_topics: tuple[SensitiveTopic, ...],
+        *,
+        capture: _ContractEvidenceCapture | None = None,
     ) -> _Continuation | None:
         """Continue a previous offer from stored sources, or fail closed.
 
@@ -1113,6 +1403,9 @@ class ConversationService:
                 filtered += len(blocked)
                 memories.extend(safe)
             if memories:
+                if capture is not None:
+                    for memory in memories:
+                        capture.add_record("memory", memory)
                 route = RouteResult(
                     intent=Intent.memory_query,
                     request_class=RequestClass.accepted_offer_memory,
@@ -1157,8 +1450,13 @@ class ConversationService:
                 incomplete_source_ids=missing_source_ids,
             )
             if facts:
+                if capture is not None:
+                    for fact in facts:
+                        capture.add_record("fact", fact)
                 subject = await self._authorized_person(facts[0].subject_person_id)
                 if subject is not None:
+                    if capture is not None:
+                        capture.add_person(subject)
                     resolution = Resolution.from_people(subject.display_name, [subject])
                     route = RouteResult(
                         intent=Intent.fact_query,
@@ -1184,6 +1482,7 @@ class ConversationService:
                         resolution,
                         intent=Intent.fact_query,
                         retrieval_origin=RetrievalOrigin.continuation,
+                        capture=capture,
                     )
                     return _Continuation(
                         route=route,
@@ -1201,6 +1500,8 @@ class ConversationService:
         if person_ids:
             person = await self._authorized_person(person_ids[0])
             if person is not None:
+                if capture is not None:
+                    capture.add_person(person)
                 data = await self._structured_retriever.retrieve(person.id)
                 if self._admission is not None:
                     admitted_data = self._admission.admit_person_data(data)
@@ -1224,6 +1525,8 @@ class ConversationService:
                     or data.events
                     or data.media
                 ):
+                    if capture is not None:
+                        self._capture_person_data(capture, data)
                     resolution = Resolution.from_people(person.display_name, [person])
                     route = RouteResult(
                         intent=Intent.person_query,
@@ -1363,6 +1666,11 @@ class ConversationService:
         text: str,
         route: RouteResult,
         referent: ProvisionalReferent,
+        *,
+        sensitive_evaluation: SensitiveTopicEvaluation | None = None,
+        positive_topics: tuple[str, ...] = (),
+        history: tuple[ConversationTurn, ...] = (),
+        style: ConversationStyle | None = None,
     ) -> ChatResult:
         """Ask one identity clarification without lookup, sources or a gap."""
         await self._conversations.add_message(
@@ -1372,19 +1680,45 @@ class ConversationService:
             intent=route.intent.value,
             commit=False,
         )
-        answer = _provisional_identity_clarification(referent)
+        sources: list[ResponseSourceRef] = []
+        if self._admission is not None:
+            context = AnswerContext(
+                intent=route.intent,
+                term=route.term,
+                provisional_referent=referent,
+            )
+            if sensitive_evaluation is not None:
+                context = apply_to_context(
+                    context,
+                    sensitive_evaluation,
+                    positive_topics=positive_topics,
+                )
+            answer = self._contract_answer(
+                context,
+                _ContractEvidenceCapture(),
+                message=text,
+                history=history,
+                style=style,
+                sensitive_evaluation=sensitive_evaluation,
+                positive_topics=positive_topics,
+                identity_conflict=True,
+            )
+            answer_text = answer.text
+            sources = answer.sources
+        else:
+            answer_text = _provisional_identity_clarification(referent)
         await self._conversations.add_message(
             conversation_id,
             speaker="assistant",
-            text=answer,
+            text=answer_text,
             intent=route.intent.value,
             commit=False,
         )
         return ChatResult(
             conversation_id=conversation_id,
             intent=route.intent,
-            answer=answer,
-            sources=[],
+            answer=answer_text,
+            sources=sources,
         )
 
     def _relational_abstain_context(
@@ -1428,14 +1762,17 @@ class ConversationService:
         )
 
     async def _relational_context(
-        self, plan: RelationalPlan
+        self,
+        plan: RelationalPlan,
+        *,
+        capture: _ContractEvidenceCapture | None = None,
     ) -> tuple[AnswerContext, Resolution | None]:
         """Execute one typed B3.1 plan under the fresh productive admission."""
         if self._admission is None:  # defensive: only protected path calls this
             return self._relational_abstain_context(plan), None
 
         anchor_resolution = self._admit_resolution(
-            await self._resolver.resolve(plan.anchor_term)
+            await self._resolve_term(plan.anchor_term, capture)
         )
         if anchor_resolution.kind is ResolutionKind.ambiguous:
             return (
@@ -1453,6 +1790,8 @@ class ConversationService:
         anchor = await self._authorized_person(anchor_resolution.person.id)
         if anchor is None:
             return self._relational_abstain_context(plan), None
+        if capture is not None:
+            capture.add_person(anchor)
 
         if plan.pattern is RelationalPattern.relation_person:
             operation = RetrievalOperation.relation_person
@@ -1492,13 +1831,22 @@ class ConversationService:
         report = await RelationalRetriever(self._session).retrieve(query)
 
         if plan.pattern is RelationalPattern.relation_person:
-            return await self._relation_person_context(plan, anchor, report)
+            return await self._relation_person_context(
+                plan, anchor, report, capture=capture
+            )
         if plan.pattern is RelationalPattern.memory_participant_activity:
-            return await self._memory_participant_context(plan, anchor, report)
-        return await self._related_fact_context(plan, anchor, report)
+            return await self._memory_participant_context(
+                plan, anchor, report, capture=capture
+            )
+        return await self._related_fact_context(plan, anchor, report, capture=capture)
 
     async def _relation_person_context(
-        self, plan: RelationalPlan, anchor: Person, report
+        self,
+        plan: RelationalPlan,
+        anchor: Person,
+        report,
+        *,
+        capture: _ContractEvidenceCapture | None = None,
     ) -> tuple[AnswerContext, Resolution | None]:
         if (
             report.truncated
@@ -1525,6 +1873,8 @@ class ConversationService:
             target = await self._authorized_person(target_id)
             if target is None:
                 continue
+            if capture is not None:
+                capture.add_person(target)
             found = False
             for hop in result.path:
                 if hop.kind is not ConnectionKind.relationship:
@@ -1534,6 +1884,8 @@ class ConversationService:
                 )
                 if not self._relational_admitted_relationship(relationship):
                     continue
+                if capture is not None:
+                    capture.add_record("relationship", relationship)
                 if {relationship.person_a_id, relationship.person_b_id} != {
                     anchor.id,
                     target.id,
@@ -1584,7 +1936,12 @@ class ConversationService:
         )
 
     async def _memory_participant_context(
-        self, plan: RelationalPlan, anchor: Person, report
+        self,
+        plan: RelationalPlan,
+        anchor: Person,
+        report,
+        *,
+        capture: _ContractEvidenceCapture | None = None,
     ) -> tuple[AnswerContext, Resolution | None]:
         if (
             report.truncated
@@ -1623,6 +1980,8 @@ class ConversationService:
             target = await self._authorized_person(match.target_person_id)
             if target is None or getattr(target, "id", None) != match.target_person_id:
                 continue
+            if capture is not None:
+                capture.add_person(target)
             if target.id not in seen_targets:
                 seen_targets.add(target.id)
                 related_people.append(
@@ -1636,6 +1995,8 @@ class ConversationService:
                     if not self._admission.admit_memory(memory):
                         continue
                     memory_records[memory_id] = memory
+                    if capture is not None:
+                        capture.add_record("memory", memory)
                     memory_order.append(memory_id)
                     projection_by_memory[memory_id] = []
                     projection_seen[memory_id] = set()
@@ -1679,7 +2040,12 @@ class ConversationService:
         )
 
     async def _related_fact_context(
-        self, plan: RelationalPlan, anchor: Person, report
+        self,
+        plan: RelationalPlan,
+        anchor: Person,
+        report,
+        *,
+        capture: _ContractEvidenceCapture | None = None,
     ) -> tuple[AnswerContext, Resolution | None]:
         if (
             report.truncated
@@ -1709,6 +2075,8 @@ class ConversationService:
         target = await self._authorized_person(target_id)
         if target is None:
             return self._relational_abstain_context(plan, anchor), None
+        if capture is not None:
+            capture.add_person(target)
 
         dependency_items = []
         for hop in result.path:
@@ -1717,6 +2085,8 @@ class ConversationService:
             relationship = await self._relationships.get(hop.evidence.backing_record_id)
             if not self._relational_admitted_relationship(relationship):
                 continue
+            if capture is not None:
+                capture.add_record("relationship", relationship)
             if {relationship.person_a_id, relationship.person_b_id} != {
                 anchor.id,
                 target.id,
@@ -1753,6 +2123,8 @@ class ConversationService:
             ):
                 continue
             seen_facts.add(fact.id)
+            if capture is not None:
+                capture.add_record("fact", fact)
             facts.append(fact)
         if not facts:
             return self._relational_abstain_context(plan, anchor), None
@@ -1798,6 +2170,8 @@ class ConversationService:
         self,
         role_query: RelationshipRoleQuery,
         window: ConversationWindow | None,
+        *,
+        capture: _ContractEvidenceCapture | None = None,
     ) -> AnswerContext:
         """Answer an explicit role question from the current active person.
 
@@ -1818,6 +2192,8 @@ class ConversationService:
             return self._context_builder.build_from_relationship_query(
                 None, role_query.role, []
             )
+        if capture is not None:
+            capture.add_person(active_person)
 
         relationships = await self._relationships.for_person(active_person.id)
         if self._admission is not None:
@@ -1826,6 +2202,9 @@ class ConversationService:
                 for relationship in relationships
                 if self._admission.admit_relationship(relationship)
             ]
+        if capture is not None:
+            for relationship in relationships:
+                capture.add_record("relationship", relationship)
         matching = [
             relationship
             for relationship in relationships
@@ -2001,25 +2380,59 @@ class ConversationService:
         )
         resolution = Resolution.from_people(person.display_name, [person])
         data = await self._structured_retriever.retrieve(person.id)
-        context = self._build_person_context(
-            data, resolution, intent=Intent.person_query
-        )
-        context = apply_to_context(
-            context, sensitive_evaluation, positive_topics=positive_topics
-        )
-        answer = await self._respond(
-            context,
-            sensitive_evaluation,
-            conversation_id,
-            message=text,
-            history=history,
-            style=style,
-        )
-        answer = replace(
-            answer, sources=_with_grounded_subject(context, answer.sources)
-        )
         if self._admission is not None:
-            answer = self._validate_response_sources(answer, context)
+            capture = _ContractEvidenceCapture()
+            capture.add_person(person)
+            context = self._build_person_context(
+                data,
+                resolution,
+                intent=Intent.person_query,
+                capture=capture,
+            )
+            context = _apply_route_descriptor(
+                context,
+                RouteResult(
+                    intent=Intent.person_query,
+                    term=person.display_name,
+                    request_class=RequestClass.person_overview,
+                    person_query_mode=PersonQueryMode.overview,
+                    media_scope=APPROVED_OVERVIEW_MEDIA_SCOPE,
+                    dialogue_subject_id=person.id,
+                    claim_subject_id=person.id,
+                    subject_origin=SubjectOrigin.explicit,
+                ),
+                resolution=resolution,
+            )
+            context = apply_to_context(
+                context, sensitive_evaluation, positive_topics=positive_topics
+            )
+            answer = self._contract_answer(
+                context,
+                capture,
+                message=text,
+                history=history,
+                style=style,
+                sensitive_evaluation=sensitive_evaluation,
+                positive_topics=positive_topics,
+            )
+        else:
+            context = self._build_person_context(
+                data, resolution, intent=Intent.person_query
+            )
+            context = apply_to_context(
+                context, sensitive_evaluation, positive_topics=positive_topics
+            )
+            answer = await self._respond(
+                context,
+                sensitive_evaluation,
+                conversation_id,
+                message=text,
+                history=history,
+                style=style,
+            )
+            answer = replace(
+                answer, sources=_with_grounded_subject(context, answer.sources)
+            )
         assistant_message = await self._conversations.add_message(
             conversation_id,
             speaker="assistant",
@@ -2037,6 +2450,254 @@ class ConversationService:
             answer=answer.text,
             sources=answer.sources,
         )
+
+    async def _resolve_term(
+        self,
+        term: str,
+        capture: _ContractEvidenceCapture | None,
+    ) -> Resolution:
+        if capture is None:
+            return await self._resolver.resolve(term)
+        resolution, records = await self._resolver.resolve_with_records(term)
+        for record in records:
+            capture.add_person(record)
+        return resolution
+
+    def _capture_person_data(
+        self,
+        capture: _ContractEvidenceCapture,
+        data: PersonData,
+    ) -> None:
+        capture.add_person(data.person)
+        for relationship in data.relationships:
+            capture.add_record("relationship", relationship)
+        for fact in data.facts:
+            capture.add_record("fact", fact)
+        for memory in data.memories:
+            capture.add_record("memory", memory)
+        for event in data.events:
+            capture.add_record("event", event)
+        for media in data.media:
+            capture.add_record("media", media)
+
+    def _augment_capture_from_session(self, capture: _ContractEvidenceCapture) -> None:
+        """Recover already-loaded Person records without issuing any query."""
+        session = getattr(self, "_session", None)
+        identity_map = getattr(session, "identity_map", None)
+        if identity_map is None:
+            return
+        try:
+            records = list(identity_map.values())
+        except Exception:  # noqa: BLE001 - optional cache is best-effort
+            return
+        for record in records:
+            if isinstance(record, Person):
+                capture.add_person(record)
+
+    def _contract_evidence_records(
+        self,
+        context: AnswerContext,
+        capture: _ContractEvidenceCapture,
+    ) -> tuple[ContractEvidenceRecord, ...]:
+        records: list[ContractEvidenceRecord] = []
+        seen: set[tuple[str, uuid.UUID]] = set()
+        items = (
+            *context.verified_relations,
+            *context.probable_relations,
+            *context.facts,
+            *context.memories,
+            *context.events,
+            *context.media,
+        )
+        for item in items:
+            kind = _contract_item_kind(item)
+            key = (kind, item.entity_id)
+            if key in seen:
+                continue
+            record = capture.records.get(key)
+            if record is None:
+                continue
+            seen.add(key)
+            records.append(ContractEvidenceRecord(item=item, record=record))
+        return tuple(records)
+
+    def _build_protected_contract(
+        self,
+        context: AnswerContext,
+        capture: _ContractEvidenceCapture | None,
+        *,
+        message: str | None,
+        history: tuple[ConversationTurn, ...],
+        style: ConversationStyle | None,
+        identity_conflict: bool = False,
+    ) -> AnswerContract:
+        active_capture = capture or _ContractEvidenceCapture()
+        self._augment_capture_from_session(active_capture)
+        sensitive = (
+            context.sensitive_topic_requested is not None
+            or context.sensitive_topic_generic
+        )
+        sensitive_variant: SensitiveCopyVariant | None = None
+        if sensitive:
+            question = "?" in (message or "") or "¿" in (message or "")
+            if context.sensitive_topic_generic:
+                sensitive_variant = (
+                    SensitiveCopyVariant.generic_question
+                    if question
+                    else SensitiveCopyVariant.generic_statement
+                )
+            else:
+                sensitive_variant = (
+                    SensitiveCopyVariant.requested_question
+                    if question
+                    else SensitiveCopyVariant.requested_statement
+                )
+
+        social_reason: AnswerReason | None = None
+        social_variant: SocialCopyVariant | None = None
+        selected_topic: str | None = None
+        authorized_topics: tuple[str, ...] = ()
+        topic_suggestion_variant: int | None = None
+        if (
+            context.intent is Intent.general_chat
+            and not sensitive
+            and context.request_class is not RequestClass.accepted_offer_no_data
+            and context.request_class is not RequestClass.media_metadata
+            and context.resolution is not ResolutionKind.ambiguous
+            and not context.candidates
+            and not identity_conflict
+        ):
+            (
+                social_reason,
+                social_variant,
+                selected_topic,
+                authorized_topics,
+                topic_suggestion_variant,
+            ) = _social_contract_hints(message=message, history=history, style=style)
+
+        abstain_reason: AnswerReason | None = None
+        if (
+            context.intent is Intent.memory_query
+            and context.request_class is RequestClass.memory_recall
+            and bool(context.memories)
+            and not sensitive
+            and context.resolution is not ResolutionKind.ambiguous
+            and not context.candidates
+            and not identity_conflict
+        ):
+            abstain_reason = AnswerReason.indeterminate_relevance
+
+        build_input = AnswerContractBuildInput(
+            context=context,
+            admission=self._admission,  # type: ignore[arg-type]
+            evidence=self._contract_evidence_records(context, active_capture),
+            people=tuple(active_capture.people.values()),
+            social_reason=social_reason,
+            social_variant=social_variant,
+            sensitive_variant=sensitive_variant,
+            abstain_reason=abstain_reason,
+            identity_conflict=identity_conflict,
+            topic_suggestion_variant=topic_suggestion_variant,
+            authorized_positive_topics=authorized_topics,
+            selected_positive_topic=selected_topic,
+        )
+        try:
+            return AnswerContractBuilder().build(build_input)
+        except (AnswerContractBuilderError, AnswerContractError, ValueError, TypeError):
+            logger.warning(
+                "contract construction failed; using fail-closed abstention "
+                "(category=contract_builder_error)"
+            )
+            now = context.now
+            if (
+                not isinstance(now, datetime)
+                or now.tzinfo is None
+                or now.utcoffset() is None
+            ):
+                now = datetime.now(UTC)
+            return AnswerContract(
+                decision=AnswerDecision.abstain,
+                reason=AnswerReason.unsupported_answer_class,
+                copy_inputs=ContractCopyInputs(
+                    query_class=QueryCopyClass.abstain,
+                    abstain_variant=AbstainCopyVariant.unsupported_answer_class,
+                ),
+                now=now,
+            )
+
+    @staticmethod
+    def _public_response_from_contract(
+        contract: AnswerContract,
+        rendered: ContractResponse,
+    ) -> Response:
+        del contract
+        return Response(
+            text=rendered.text,
+            sources=[
+                ResponseSourceRef(
+                    entity_type=source.entity_type,
+                    entity_id=source.entity_id,
+                    usage_type=source.usage_type,
+                )
+                for source in rendered.sources
+            ],
+        )
+
+    @staticmethod
+    def _safety_suppressed_response(contract: AnswerContract) -> Response:
+        rendered = render_safety_suppression(contract)
+        return Response(text=rendered.text, sources=[])
+
+    def _contract_answer(
+        self,
+        context: AnswerContext,
+        capture: _ContractEvidenceCapture | None,
+        *,
+        message: str | None,
+        history: tuple[ConversationTurn, ...],
+        style: ConversationStyle | None,
+        sensitive_evaluation: SensitiveTopicEvaluation | None,
+        positive_topics: tuple[str, ...],
+        identity_conflict: bool = False,
+    ) -> Response:
+        del positive_topics
+        contract = self._build_protected_contract(
+            context,
+            capture,
+            message=message,
+            history=history,
+            style=style,
+            identity_conflict=identity_conflict,
+        )
+        rendered = render_with_fallback(contract)
+        response = self._public_response_from_contract(contract, rendered)
+        if sensitive_evaluation is not None and answer_leaks_blocked_topic(
+            response.text, sensitive_evaluation
+        ):
+            logger.warning(
+                "contract-rendered output mentioned a blocked sensitive topic; "
+                "replacing it with a safe reply (category=blocked_topic_guard)"
+            )
+            return self._safety_suppressed_response(contract)
+        if (
+            style is not None
+            and style.positive_topics
+            and context.sensitive_topic_requested is None
+            and positive_topic_violation(
+                answer=response.text,
+                message=message or "",
+                topics=style.positive_topics,
+                offer_allowed=style.offer_positive_topics,
+                grounded_text=context_topic_grounding(context),
+            )
+        ):
+            logger.warning(
+                "contract-rendered output broke the bounded positive-topic "
+                "policy; replacing it with a safe reply "
+                "(category=positive_topic_guard)"
+            )
+            return self._safety_suppressed_response(contract)
+        return response
 
     async def _respond(
         self,
@@ -2121,12 +2782,15 @@ class ConversationService:
         *,
         intent: Intent,
         retrieval_origin: RetrievalOrigin = RetrievalOrigin.structured,
+        capture: _ContractEvidenceCapture | None = None,
     ) -> AnswerContext:
         if self._admission is not None:
             admitted = self._admission.admit_person_data(data)
             if admitted is None:
                 return self._safe_unavailable_context(intent, resolution.term)
             data = admitted
+        if capture is not None:
+            self._capture_person_data(capture, data)
         return self._context_builder.build_from_person_data(
             data,
             resolution,

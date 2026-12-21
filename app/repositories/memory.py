@@ -92,7 +92,10 @@ def _memory_visibility_clauses(
 
 class MemoryRepository(SQLRepository[Memory]):
     model = Memory
-    load_options = (selectinload(Memory.people), joinedload(Memory.source))
+    load_options = (
+        selectinload(Memory.people).joinedload(MemoryPerson.person),
+        joinedload(Memory.source),
+    )
 
     @property
     def supports_vector_search(self) -> bool:

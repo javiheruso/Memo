@@ -11,7 +11,7 @@ from app.schemas.fact import FactCreate
 
 class FactRepository(SQLRepository[Fact]):
     model = Fact
-    load_options = (joinedload(Fact.source),)
+    load_options = (joinedload(Fact.source), joinedload(Fact.related_person))
 
     async def create(
         self,
@@ -82,7 +82,7 @@ class FactRepository(SQLRepository[Fact]):
                 Fact.subject_person_id == person_id,
                 Fact.status != FactStatus.rejected,
             )
-            .options(joinedload(Fact.source))
+            .options(joinedload(Fact.source), joinedload(Fact.related_person))
             .order_by(Fact.created_at)
         )
         result = await self._session.execute(stmt)

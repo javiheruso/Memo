@@ -525,15 +525,10 @@ async def test_protected_natural_demo_cruise_and_dancing_parity(
     dancing = await app_client.post(API, json={"message": dancing_query})
     assert dancing.status_code == 200, dancing.text
     dancing_body: dict[str, Any] = dancing.json()
-    assert "bailaban" in dancing_body["answer"]
-    memory_sources = [
-        source
-        for source in dancing_body["sources"]
-        if source["entity_type"] == "memory"
-    ]
-    assert {source["entity_id"] for source in memory_sources} == {
-        str(universe.memory_ids["dancing"])
-    }
+    # R2.1 supersedes the historical generic semantic-memory quote: the
+    # protected answer abstains with no memory text or sources.
+    assert dancing_body["answer"] == "No tengo guardado ese recuerdo todavía."
+    assert dancing_body["sources"] == []
 
     await db_session.execute(
         update(Memory)
