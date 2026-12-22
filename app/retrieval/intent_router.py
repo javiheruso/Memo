@@ -8,6 +8,7 @@ from app.retrieval.fact_topics import FactTopic, classify_fact_question
 from app.retrieval.memory_recall import parse_memory_recall_metadata
 from app.retrieval.query_descriptor import (
     APPROVED_EVENT_TEMPORAL_SCOPE,
+    APPROVED_EVENT_TIMEZONE,
     APPROVED_OVERVIEW_MEDIA_SCOPE,
     FactContinuationCheck,
     MediaRequestParseResult,
@@ -17,6 +18,7 @@ from app.retrieval.query_descriptor import (
     PersonQueryMode,
     RequestClass,
     SubjectOrigin,
+    TemporalDayQualifier,
     TemporalScope,
     _coerce_enum,
     _freeze_unique_strings,
@@ -123,6 +125,7 @@ _NON_NAME_TOKENS = frozenset(
         "ayer",
         "hoy",
         "mañana",
+        "pasado",
         "tarde",
         "noche",
         "semana",
@@ -212,7 +215,9 @@ _STOP_NAMES = "|".join(
 _NAME_CANDIDATE = rf"{_NAME_TOKEN}(?:\s+(?!(?:{_STOP_NAMES})\b){_NAME_TOKEN}){{0,2}}"
 
 
-def _clean_name_candidate(raw: str) -> str | None:
+def _clean_name_candidate(
+    raw: str, *, extra_stop_tokens: frozenset[str] = frozenset()
+) -> str | None:
     """Return the leading name-like words of ``raw``, or ``None``.
 
     The regex only bounds the candidate length; this helper stops at the first
@@ -221,7 +226,8 @@ def _clean_name_candidate(raw: str) -> str | None:
     """
     selected: list[str] = []
     for token in raw.split():
-        if _fold(token) in _FOLDED_NON_NAME_TOKENS:
+        folded = _fold(token)
+        if folded in _FOLDED_NON_NAME_TOKENS or folded in extra_stop_tokens:
             break
         selected.append(token)
         if len(selected) == 3:
@@ -345,6 +351,214 @@ _EVENT_PERSON = re.compile(
     rf"(?:tiene|tienen|hay|habr[áa]|tendr[áa]|es|son)\s+(?P<owner>{_NAME_CANDIDATE})",
     re.IGNORECASE,
 )
+# VF1-P0 closed event temporal interpretation. Only `hoy`, `manana` and
+# `pasado manana` are supported relative-day expressions, interpreted against
+# the validated UTC code clock. Time-of-day phrases (for example `por la
+# manana`, `por la tarde`, `de la noche`, `en la manana`) are never next day.
+# Any other explicit temporal cue (weekdays, month forms, word/numeric dates,
+# explicit offsets) is unsupported, and conflicting cues are ambiguous; both
+# fail closed in relevance instead of falling back to any future event.
+_EVENT_WEEKDAY = r"(?:lunes|martes|miercoles|jueves|viernes|sabados?|domingos?)"
+_EVENT_MONTH = (
+    r"(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|"
+    r"septiembre|setiembre|octubre|noviembre|diciembre)"
+)
+_EVENT_DAY_WORD = (
+    r"(?:primero|uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|"
+    r"once|doce|trece|catorce|quince|dieciseis|diecisiete|dieciocho|"
+    r"diecinueve|veinte|veintiuno|veintidos|veintitres|veinticuatro|"
+    r"veinticinco|veintiseis|veintisiete|veintiocho|veintinueve|"
+    r"treinta(?:\s+y\s+uno)?)"
+)
+_EVENT_TIME_OF_DAY = (
+    r"(?:por|de|en|a|hacia|durante)\s+(?:(?:la|el)\s+)?"
+    r"(?:manana|tarde|noche|madrugada|mediodia|dia)"
+    r"|(?:esta\s+(?:manana|tarde|noche|madrugada)|este\s+mediodia)"
+    r"|(?:la|una)\s+(?:manana|tarde|noche|madrugada)"
+    r"|al\s+(?:mediodia|anochecer|amanecer)"
+    r"|a\s+medianoche"
+    r"|a\s+media\s+manana"
+    r"|(?:tarde|noche|madrugada|mediodia)"
+)
+_EVENT_CLOCK_TIME = (
+    r"(?:a\s+)?(?:la|las)\s+(?:\d{1,2}(?::\d{2})?|" + _EVENT_DAY_WORD + r")"
+    r"|a\s+la\s+una"
+    r"|\d{1,2}:\d{2}"
+    r"|\d{1,2}\s*h\s*\d{2}\b"
+    r"|\d{1,2}\s*(?:h|hs|horas?)\b"
+)
+_EVENT_TEMPORAL_CUE = re.compile(
+    r"\b(?P<time_of_day>" + _EVENT_TIME_OF_DAY + r")\b"
+    r"|\b(?P<clock_time>" + _EVENT_CLOCK_TIME + r")\b"
+    r"|\b(?P<pasado_manana>pasado\s+manana)\b"
+    r"|\b(?P<manana>manana)\b"
+    r"|\b(?P<hoy>hoy)\b"
+    r"|\b(?P<weekday>" + _EVENT_WEEKDAY + r")\b"
+    r"|\b(?P<word_date>"
+    + _EVENT_DAY_WORD
+    + r"\s+de\s+"
+    + _EVENT_MONTH
+    + r"|(?:el\s+dia|el|del|dia)\s+"
+    + _EVENT_DAY_WORD
+    + r"|"
+    + _EVENT_DAY_WORD
+    + r")\b"
+    r"|\b(?P<numeric_date>"
+    r"(?:el\s+dia|el|del|dia)\s+\d{1,2}"
+    r"|\d{1,2}\s+de\s+" + _EVENT_MONTH + r")\b"
+    r"|\b(?P<month>" + _EVENT_MONTH + r")\b"
+    r"|\b(?P<unsupported>"
+    r"(?:el|este|esta|proximo|proxima)\s+(?:semana|mes|ano)"
+    r"|(?:la|el)\s+(?:semana|mes|ano)\s+"
+    r"(?:que\s+viene|proxima|proximo|pasada|pasado)"
+    r"|(?:proxima|proximo)\s+(?:semana|mes|ano)"
+    r"|ayer|anoche|anteayer|anteanoche|pronto|luego|mas\s+tarde|algun\s+dia|"
+    r"fin(?:es)?\s+de\s+semana|siempre"
+    r"|todos?\s+los?\s+dias?|todo\s+el\s+dia"
+    r"|(?:todos\s+los|todas\s+las)\s+"
+    r"(?:dias|semanas|meses|anos|tardes|mananas|noches)"
+    r"|cada\s+"
+    r"(?:dia|dias|semana|semanas|mes|meses|ano|anos|tarde|tardes|manana|"
+    r"mananas|noche|noches)"
+    r"|semanalmente|diariamente|mensualmente"
+    r"|entre\s+semana|a\s+primera\s+hora"
+    r"|en\s+una\s+semana|hace\s+una\s+semana|un\s+dia\s+de\s+estos"
+    r"|en\s+un\s+rato|proximamente"
+    r"|dentro\s+de\s+(?:un|una|dos|tres|cuatro|cinco|seis|siete|\d+)\s+"
+    r"(?:dia|dias|semana|semanas|mes|meses|ano|anos)"
+    r"|\d{1,2}[./-]\d{1,2}(?:[./-]\d{2,4})?"
+    r"|(?:19|20)\d{2}"
+    r")\b"
+)
+# Temporal vocabulary that must never be absorbed into an event subject term
+# ("Viene Pilar lunes" -> "Pilar", never "Pilar lunes"), scoped to event routes
+# so person-name questions such as "Quien es Domingo" keep their behavior.
+_EVENT_TEMPORAL_NAME_TOKENS = frozenset(
+    _fold(token)
+    for token in (
+        "lunes",
+        "martes",
+        "miercoles",
+        "jueves",
+        "viernes",
+        "sabado",
+        "sabados",
+        "domingo",
+        "domingos",
+        "enero",
+        "febrero",
+        "marzo",
+        "abril",
+        "mayo",
+        "junio",
+        "julio",
+        "agosto",
+        "septiembre",
+        "setiembre",
+        "octubre",
+        "noviembre",
+        "diciembre",
+        "primero",
+        "uno",
+        "dos",
+        "tres",
+        "cuatro",
+        "cinco",
+        "seis",
+        "siete",
+        "ocho",
+        "nueve",
+        "diez",
+        "once",
+        "doce",
+        "trece",
+        "catorce",
+        "quince",
+        "dieciseis",
+        "diecisiete",
+        "dieciocho",
+        "diecinueve",
+        "veinte",
+        "veintiuno",
+        "veintidos",
+        "veintitres",
+        "veinticuatro",
+        "veinticinco",
+        "veintiseis",
+        "veintisiete",
+        "veintiocho",
+        "veintinueve",
+        "treinta",
+        "proximo",
+        "proxima",
+        "pasada",
+        "pronto",
+        "luego",
+        "algun",
+        "fin",
+        "fines",
+        "entre",
+        "cada",
+        "dentro",
+        "primera",
+        "hora",
+        "horas",
+        "dias",
+        "madrugada",
+        "mediodia",
+        "anoche",
+        "anteayer",
+        "anteanoche",
+        "siempre",
+        "semanalmente",
+        "diariamente",
+        "mensualmente",
+        "proximamente",
+        "hace",
+        "media",
+        "rato",
+        "semanas",
+        "meses",
+        "anos",
+        "tardes",
+        "mananas",
+        "noches",
+    )
+)
+
+
+def _event_temporal_scope(text: str) -> TemporalScope:
+    """Return the closed event temporal scope for one event request."""
+    folded = _fold(text.strip())
+    supported: list[TemporalDayQualifier] = []
+    unsupported = False
+    for match in _EVENT_TEMPORAL_CUE.finditer(folded):
+        if match.group("pasado_manana"):
+            supported.append(TemporalDayQualifier.day_after_tomorrow)
+        elif match.group("manana"):
+            supported.append(TemporalDayQualifier.tomorrow)
+        elif match.group("hoy"):
+            supported.append(TemporalDayQualifier.today)
+        else:
+            unsupported = True
+    if not supported and not unsupported:
+        return APPROVED_EVENT_TEMPORAL_SCOPE
+    if unsupported and supported:
+        qualifier = TemporalDayQualifier.ambiguous
+    elif unsupported:
+        qualifier = TemporalDayQualifier.unsupported
+    elif len(supported) > 1:
+        qualifier = TemporalDayQualifier.ambiguous
+    else:
+        qualifier = supported[0]
+    return TemporalScope(
+        upcoming=True,
+        allowed_statuses=APPROVED_EVENT_TEMPORAL_SCOPE.allowed_statuses,
+        day_qualifier=qualifier,
+        timezone_name=APPROVED_EVENT_TIMEZONE,
+    )
+
+
 # Orientation: "¿Qué día es hoy?" / "¿Qué hora es?" / "What's the date?".
 # End-anchored so a generic day/time phrase never swallows an event question
 # ("¿Qué día viene María?" is routed as an event by the earlier event check).
@@ -1010,20 +1224,22 @@ class IntentRouter:
             event_match = _EVENT_PERSON.search(normalized)
             if event_match:
                 term = _clean_name_candidate(
-                    event_match.group("arrival") or event_match.group("owner")
+                    event_match.group("arrival") or event_match.group("owner"),
+                    extra_stop_tokens=_EVENT_TEMPORAL_NAME_TOKENS,
                 )
+            temporal_scope = _event_temporal_scope(normalized)
             if term:
                 return RouteResult(
                     intent=Intent.event_query,
                     term=term,
                     request_class=RequestClass.event_upcoming,
                     subject_origin=SubjectOrigin.explicit,
-                    temporal_scope=APPROVED_EVENT_TEMPORAL_SCOPE,
+                    temporal_scope=temporal_scope,
                 )
             return RouteResult(
                 intent=Intent.event_query,
                 request_class=RequestClass.event_upcoming,
-                temporal_scope=APPROVED_EVENT_TEMPORAL_SCOPE,
+                temporal_scope=temporal_scope,
             )
 
         for pattern in _ORIENTATION_PATTERNS:

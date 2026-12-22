@@ -259,7 +259,7 @@ async def test_positive_contract_derived_continuity_and_revalidation(
     assert memory_window.turns and memory_window.continuity_barrier is False
 
     event = await service.handle_user_message(
-        "¿Viene María el domingo?", conversation_id=memory.conversation_id
+        "¿Cuándo viene María?", conversation_id=memory.conversation_id
     )
     assert "está confirmado" in event.answer
     event_window = await service._revalidate_window(

@@ -44,7 +44,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from app.domain.answer_contract import RelevanceState
@@ -76,6 +76,7 @@ from app.retrieval.lexical import (
 )
 from app.retrieval.memory_recall import evaluate_memory_recall_relevance
 from app.retrieval.query_descriptor import (
+    APPROVED_EVENT_TIMEZONE,
     FactContinuationCheck,
     FactContinuationStatus,
     MediaScope,
@@ -84,6 +85,7 @@ from app.retrieval.query_descriptor import (
     PersonQueryMode,
     RequestClass,
     SubjectOrigin,
+    TemporalDayQualifier,
     TemporalScope,
     _freeze_unique_uuids,
 )
@@ -426,6 +428,19 @@ def _is_utc_datetime(value: Any) -> bool:
         return False
     offset = value.utcoffset()
     return offset is not None and offset == timedelta(0)
+
+
+def _utc_day_window(
+    now_value: datetime, qualifier: TemporalDayQualifier
+) -> tuple[datetime, datetime] | None:
+    """Return the closed [start, end) UTC calendar-day window, or None."""
+    day_offset = qualifier.day_offset
+    if day_offset is None:
+        return None
+    start = datetime(
+        now_value.year, now_value.month, now_value.day, tzinfo=UTC
+    ) + timedelta(days=day_offset)
+    return start, start + timedelta(days=1)
 
 
 def _single_subject_state(
@@ -1156,11 +1171,20 @@ def classify_event_relevance(
         return RelevanceState.indeterminate
     if event_status.value not in allowed_statuses:
         return RelevanceState.irrelevant
+    if scope.timezone_name != APPROVED_EVENT_TIMEZONE:
+        return RelevanceState.indeterminate
     now_value = now if now is not None else request.now
     if not _is_utc_datetime(now_value) or not _is_utc_datetime(item.start_at):
         return RelevanceState.indeterminate
     if item.start_at < now_value:
         return RelevanceState.irrelevant
+    if scope.day_qualifier is not None:
+        day_window = _utc_day_window(now_value, scope.day_qualifier)
+        if day_window is None:
+            return RelevanceState.indeterminate
+        window_start, window_end = day_window
+        if not (window_start <= item.start_at < window_end):
+            return RelevanceState.irrelevant
     return RelevanceState.relevant
 
 

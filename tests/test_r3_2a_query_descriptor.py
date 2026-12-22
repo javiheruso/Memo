@@ -34,6 +34,7 @@ try:
     from app.retrieval.intent_router import IntentRouter, RouteResult
     from app.retrieval.query_descriptor import (
         APPROVED_EVENT_TEMPORAL_SCOPE,
+        APPROVED_EVENT_TIMEZONE,
         APPROVED_OVERVIEW_MEDIA_SCOPE,
         FactContinuationCheck,
         FactContinuationStatus,
@@ -41,6 +42,7 @@ try:
         PersonQueryMode,
         RequestClass,
         SubjectOrigin,
+        TemporalDayQualifier,
         TemporalScope,
     )
     from app.retrieval.relational_plan import parse_relational_plan
@@ -119,8 +121,13 @@ def test_event_route_carries_approved_temporal_scope() -> None:
     assert route.temporal_scope == TemporalScope(
         upcoming=True,
         allowed_statuses=(EventStatus.planned, EventStatus.confirmed),
+        day_qualifier=TemporalDayQualifier.today,
+        timezone_name=APPROVED_EVENT_TIMEZONE,
     )
-    assert route.temporal_scope == APPROVED_EVENT_TEMPORAL_SCOPE
+    assert route.temporal_scope.day_qualifier is TemporalDayQualifier.today
+
+    no_qualifier = IntentRouter().route("¿Cuándo viene María?")
+    assert no_qualifier.temporal_scope == APPROVED_EVENT_TEMPORAL_SCOPE
 
 
 def test_relational_plan_descriptor_reaches_context_and_relevance_request() -> None:

@@ -248,12 +248,48 @@ class MediaScope:
 APPROVED_OVERVIEW_MEDIA_SCOPE = MediaScope.overview_primary_photo()
 
 
+APPROVED_EVENT_TIMEZONE = "UTC"
+
+
+class TemporalDayQualifier(StrEnum):
+    """Closed event relative-day interpretation outcome (VF1-P0).
+
+    The supported offsets are computed only from the validated UTC code clock.
+    ``ambiguous``, ``unsupported`` and ``unknown_timezone`` are fail-closed
+    marker values that must never ground an event.
+    """
+
+    today = "today"
+    tomorrow = "tomorrow"
+    day_after_tomorrow = "day_after_tomorrow"
+    ambiguous = "ambiguous"
+    unsupported = "unsupported"
+    unknown_timezone = "unknown_timezone"
+
+    @property
+    def day_offset(self) -> int | None:
+        return {
+            TemporalDayQualifier.today: 0,
+            TemporalDayQualifier.tomorrow: 1,
+            TemporalDayQualifier.day_after_tomorrow: 2,
+        }.get(self)
+
+
 @dataclass(frozen=True, slots=True)
 class TemporalScope:
-    """Approved event temporal/status scope (only upcoming is approved)."""
+    """Approved event temporal/status scope.
+
+    The base approved scope is upcoming planned/confirmed events. VF1-P0 adds
+    a closed relative-day qualifier (``hoy``/``mañana``/``pasado mañana``)
+    interpreted against the validated UTC code clock and original
+    ``Event.start_at``. Any ambiguous, unsupported or non-UTC timezone state
+    remains fail-closed.
+    """
 
     upcoming: bool = False
     allowed_statuses: tuple[EventStatus, ...] = ()
+    day_qualifier: TemporalDayQualifier | None = None
+    timezone_name: str | None = APPROVED_EVENT_TIMEZONE
 
     def __post_init__(self) -> None:
         if not isinstance(self.upcoming, bool):
@@ -263,6 +299,21 @@ class TemporalScope:
         )
         if self.upcoming and not self.allowed_statuses:
             raise ValueError("upcoming scope requires allowed event statuses")
+        if self.day_qualifier is not None:
+            object.__setattr__(
+                self,
+                "day_qualifier",
+                _coerce_enum(TemporalDayQualifier, self.day_qualifier, "day_qualifier"),
+            )
+        if self.timezone_name is not None:
+            if (
+                not isinstance(self.timezone_name, str)
+                or not self.timezone_name.strip()
+            ):
+                raise ValueError("timezone_name must be a non-empty string or None")
+            object.__setattr__(self, "timezone_name", self.timezone_name.strip())
+        if self.day_qualifier is not None and not self.upcoming:
+            raise ValueError("day_qualifier requires upcoming=True")
 
 
 APPROVED_EVENT_TEMPORAL_SCOPE = TemporalScope(
@@ -475,6 +526,7 @@ class MemoryRecallQueryDescriptor:
 
 __all__ = [
     "APPROVED_EVENT_TEMPORAL_SCOPE",
+    "APPROVED_EVENT_TIMEZONE",
     "APPROVED_OVERVIEW_MEDIA_SCOPE",
     "FactContinuationCheck",
     "FactContinuationStatus",
@@ -487,6 +539,7 @@ __all__ = [
     "PersonQueryMode",
     "RequestClass",
     "SubjectOrigin",
+    "TemporalDayQualifier",
     "TemporalScope",
     "evaluate_fact_continuation",
 ]

@@ -344,7 +344,7 @@ async def test_grounded_routes_use_real_builder_records_and_persist_contract_sou
 
     # upcoming event (metadata/status only), with provenance closure.
     event = await service.handle_user_message(
-        "¿Viene María el domingo?", conversation_id=memory.conversation_id
+        "¿Cuándo viene María?", conversation_id=memory.conversation_id
     )
     _, _, event_contract = calls[-1]
     assert event_contract.decision is AnswerDecision.grounded

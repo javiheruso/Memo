@@ -1278,6 +1278,13 @@ async def test_natural_demo_dataset_runs_under_protected_flow(
             assert str(forbidden) not in {
                 source["entity_id"] for source in body["sources"]
             }
+        if expectation.message == "¿Viene María el domingo?":
+            # VF1-P0: the closed temporal rule rejects unsupported weekday
+            # qualifiers instead of substituting the stored future event.
+            assert not any(
+                source["entity_type"] == "event" for source in body["sources"]
+            )
+            continue
         for required in expectation.required_source_ids:
             assert str(required) in {source["entity_id"] for source in body["sources"]}
     assert app_client.cookies.get(CHAT_SESSION_COOKIE_NAME) is not None
