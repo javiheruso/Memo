@@ -249,8 +249,13 @@ _PERSON_QUESTION = re.compile(
 _PERSON_REQUEST_SUFFIX = (
     rf"(?P<name>{_NAME_CANDIDATE})\s*(?:,\s*por\s+favor)?\s*[?.!¿¡]*$"
 )
+# Closed transcription tolerance for request-intent markers only: missing
+# initial "h" in the existing request verbs. Names, relations, dates, places,
+# activities and the original message are never rewritten.
+_HABLAME_MARKER = r"(?:h[áa]blame|ablame)"
+_POLITE_TALK_MARKER = r"(?:hablar|ablar)(?:me)?"
 _PERSON_ABOUT_REQUEST = re.compile(
-    rf"^\s*[¿¡]?\s*(?:h[áa]blame|cu[ée]ntame|dime)\s+(?:algo\s+)?"
+    rf"^\s*[¿¡]?\s*(?:{_HABLAME_MARKER}|cu[ée]ntame|dime)\s+(?:algo\s+)?"
     rf"(?:de|sobre|acerca\s+de)\s+{_PERSON_REQUEST_SUFFIX}",
     re.IGNORECASE,
 )
@@ -260,7 +265,7 @@ _PERSON_DESCRIBE_REQUEST = re.compile(
 )
 _PERSON_POLITE_REQUEST = re.compile(
     rf"^\s*[¿¡]?\s*(?:me\s+)?(?:puedes|podr[íi]as|puede|podr[íi]a)\s+"
-    rf"(?:hablar(?:me)?|contar(?:me)?|decir(?:me)?|describir(?:me)?)\s+"
+    rf"(?:{_POLITE_TALK_MARKER}|contar(?:me)?|decir(?:me)?|describir(?:me)?)\s+"
     rf"(?:algo\s+)?(?:de|sobre|acerca\s+de)\s+{_PERSON_REQUEST_SUFFIX}",
     re.IGNORECASE,
 )
@@ -610,11 +615,11 @@ _FACT_FOLLOW_UP = re.compile(r"^\s*[¿]?\s*(?:y|and)\b", re.IGNORECASE)
 # general chat. The subject is never extracted here; the caller supplies the
 # immediately previous resolved person.
 _POSSESSIVE_FOLLOW_UP = re.compile(
-    r"^\s*[¿¡]?\s*(?:"
-    r"(?:h[áa]blame|cu[ée]ntame|dime)\s+(?:algo\s+)?(?:de|sobre|acerca\s+de)"
-    r"|(?:qu[ée]|que)\s+(?:sabes|conoces|tienes|hay)\s+(?:de|sobre|acerca\s+de)"
-    r"|(?:c[óo]mo|como)\s+(?:era|fue)"
-    r")\s+(?:sus|su)\s+(?P<topic>[^?.!¿¡]+?)\s*[?.!¿¡]*$",
+    rf"^\s*[¿¡]?\s*(?:"
+    rf"(?:{_HABLAME_MARKER}|cu[ée]ntame|dime)\s+(?:algo\s+)?(?:de|sobre|acerca\s+de)"
+    rf"|(?:qu[ée]|que)\s+(?:sabes|conoces|tienes|hay)\s+(?:de|sobre|acerca\s+de)"
+    rf"|(?:c[óo]mo|como)\s+(?:era|fue)"
+    rf")\s+(?:sus|su)\s+(?P<topic>[^?.!¿¡]+?)\s*[?.!¿¡]*$",
     re.IGNORECASE,
 )
 # Natural Spanish labels used when a carried-topic follow-up has no matching
@@ -662,7 +667,7 @@ _PRONOUN_FOLLOW_UP_PATTERNS = (
         re.IGNORECASE,
     ),
     re.compile(
-        rf"^\s*[¿¡]?\s*(?:h[áa]blame|cu[ée]ntame|dime)\s+(?:algo\s+)?"
+        rf"^\s*[¿¡]?\s*(?:{_HABLAME_MARKER}|cu[ée]ntame|dime)\s+(?:algo\s+)?"
         rf"(?:de|sobre|acerca\s+de)\s+{_PRONOUN_REFERENCE}\s*[?.!¿¡]*$",
         re.IGNORECASE,
     ),
@@ -698,8 +703,8 @@ def _is_question_like(text: str) -> bool:
         "?" in normalized
         or "¿" in normalized
         or re.match(
-            r"^(?:qu[ée]|que|cu[áa]l|cu[áa]les|cual|cuales|dime|"
-            r"cu[ée]ntame|h[áa]blame)\b",
+            rf"^(?:qu[ée]|que|cu[áa]l|cu[áa]les|cual|cuales|dime|"
+            rf"cu[ée]ntame|{_HABLAME_MARKER})\b",
             normalized,
             re.IGNORECASE,
         )
@@ -738,7 +743,7 @@ def _extract_fact_subject(text: str) -> str | None:
 # ("Ayer estuve pensando en Carmen") has no cue and stays conversational.
 _REQUEST_CUE_PREFIX = re.compile(
     r"^\s*[¿¡]?\s*(?:"
-    r"dime|d[íi]me|cu[ée]ntame|cuentame|h[áa]blame|hablame|descr[íi]beme|"
+    r"dime|d[íi]me|cu[ée]ntame|cuentame|h[áa]blame|hablame|ablame|descr[íi]beme|"
     r"describeme|me\s+gustar[íi]a|me\s+gustaria|quisiera|quiero|necesito|"
     r"puedes|podr[íi]as|puede|podr[íi]a|sabes|conoces|sabr[íi]as|"
     r"conocer[íi]as|tengo\s+curiosidad|me\s+interesa|tell\s+me|"
@@ -877,12 +882,12 @@ _MEDIA_NEGATION = re.compile(
 _MEDIA_REQUEST_VERB = re.compile(
     r"\b(?:tienes|tiene|tienen|tenemos|hay|habia|son|estan|muestra|"
     r"muestras|muestrame|muestranos|ensena|ensenas|ensename|dame|ver|"
-    r"quiero|saber|conocer|informacion|datos|metadatos|hablar|hablame|"
-    r"cuentame|dime|puedes|podrias|sabes|conoces)\b"
+    r"quiero|saber|conocer|informacion|datos|metadatos|hablar|ablar|hablame|"
+    r"ablame|cuentame|dime|puedes|podrias|sabes|conoces)\b"
 )
 _MEDIA_IMPERATIVE = re.compile(
     r"^\s*[¡¿]?\s*(?:muestra|muestrame|muestranos|ensena|ensename|dame|"
-    r"hablame|cuentame|dime|quiero|necesito|puedes|podrias|"
+    r"hablame|ablame|cuentame|dime|quiero|necesito|puedes|podrias|"
     r"me\s+gustaria|me\s+interesa|tengo\s+curiosidad)\b"
 )
 _MEDIA_QUESTION_START = re.compile(

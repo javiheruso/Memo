@@ -57,7 +57,7 @@ _PATTERNS = (
         re.IGNORECASE,
     ),
     re.compile(
-        rf"^\s*[¿¡]?\s*(?:h[áa]blame|cu[ée]ntame|dime)\s+(?:algo\s+)?"
+        rf"^\s*[¿¡]?\s*(?:h[áa]blame|ablame|cu[ée]ntame|dime)\s+(?:algo\s+)?"
         rf"(?:de|sobre|acerca\s+de)\s+mi\s+(?P<role>{_ROLE_ALTERNATION})"
         rf"\s*[?.!¿¡]*$",
         re.IGNORECASE,

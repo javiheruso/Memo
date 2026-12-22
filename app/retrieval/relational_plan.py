@@ -160,7 +160,7 @@ _RELATION_PERSON_LEAD = re.compile(
     rf"^(?:"
     rf"(?:quien|quienes|cual|cuales)\s+(?:es|era|fue|son|eran|fueron)"
     rf"|como\s+se\s+llama(?:ba)?|como\s+se\s+llaman"
-    rf"|(?:hablame|cuentame|dime)\s+(?:algo\s+)?(?:de|sobre)"
+    rf"|(?:hablame|ablame|cuentame|dime)\s+(?:algo\s+)?(?:de|sobre)"
     rf"|dime\s+(?:quien|quienes|cual|cuales)\s+(?:es|era|fue|son|eran|fueron)"
     rf"|(?:me\s+)?(?:puedes|podrias|puede|podria)\s+"
     rf"(?:decir(?:me)?|contar(?:me)?)\s+"
@@ -193,7 +193,7 @@ _IR_AHEAD = re.compile(r"^(?:a|al)\s+")
 
 _QUESTION_START = re.compile(
     r"^(?:que|donde|cuando|como|cual|cuales|quien|quienes|a\s+que|"
-    r"cuanto|cuanta|dime|hablame|cuentame|sabes|con\s+quien|me\s+gustaria|"
+    r"cuanto|cuanta|dime|hablame|ablame|cuentame|sabes|con\s+quien|me\s+gustaria|"
     r"quiero\s+saber|puedes\s+decir)\b"
 )
 
