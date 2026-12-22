@@ -1426,6 +1426,7 @@ class ConversationService:
             # or multiple candidate persons.
             follow_up_resolution: Resolution | None = None
             follow_up_topic: str | None = None
+            missing_subject_follow_up = False
             interpreter_applied = False
             if continuation is None and route.intent in (
                 Intent.general_chat,
@@ -1445,6 +1446,8 @@ class ConversationService:
                             route = _with_carried_subject_sources(
                                 follow_up_route, subject, window
                             )
+                    if self._admission is not None and follow_up_resolution is None:
+                        missing_subject_follow_up = True
                 else:
                     # Possessive follow-ups ("Háblame sobre su infancia") keep
                     # the immediately previous resolved person, whether that
@@ -1466,6 +1469,8 @@ class ConversationService:
                                 route = _with_carried_subject_sources(
                                     possessive_route, subject, window
                                 )
+                        if self._admission is not None and follow_up_resolution is None:
+                            missing_subject_follow_up = True
                     else:
                         # Pronoun follow-ups ("¿Y ella?", "¿Qué sabes de él?")
                         # also need an immediately previous resolved person.
@@ -1485,6 +1490,20 @@ class ConversationService:
                                     route = _with_carried_subject_sources(
                                         pronoun_route, subject, window
                                     )
+                            if (
+                                self._admission is not None
+                                and follow_up_resolution is None
+                            ):
+                                missing_subject_follow_up = True
+
+            if self._admission is not None and missing_subject_follow_up:
+                # A recognised follow-up with no safe dialogue subject asks one
+                # bounded clarification. Keep the historical intent and never
+                # retrieve, resolve, cite or open a gap from the failed carry.
+                route = RouteResult(
+                    intent=route.intent,
+                    request_class=route.request_class,
+                )
 
             # Only a turn the deterministic router and carry-over rules left
             # unresolved may use the verified interpreter route. The explicit
@@ -1493,6 +1512,7 @@ class ConversationService:
                 continuation is None
                 and interpreter_route is not None
                 and follow_up_resolution is None
+                and not (self._admission is not None and missing_subject_follow_up)
                 and lookup_requested
                 and route.intent in (Intent.general_chat, Intent.unknown)
             ):
@@ -1617,6 +1637,7 @@ class ConversationService:
             )
             if (
                 provisional_referent is not None
+                and not (self._admission is not None and missing_subject_follow_up)
                 and route.intent in (Intent.general_chat, Intent.unknown)
                 and context.sensitive_topic_requested is None
             ):
@@ -1641,6 +1662,7 @@ class ConversationService:
                     style=answer_style,
                     sensitive_evaluation=sensitive_evaluation,
                     positive_topics=positive_topics,
+                    missing_subject=missing_subject_follow_up,
                 )
             elif continuation is not None and continuation.no_stored_data:
                 # Fail closed: a generative responder must never be able to
@@ -3020,6 +3042,7 @@ class ConversationService:
         history: tuple[ConversationTurn, ...],
         style: ConversationStyle | None,
         identity_conflict: bool = False,
+        missing_subject: bool = False,
     ) -> AnswerContract:
         active_capture = capture or _ContractEvidenceCapture()
         self._augment_capture_from_session(active_capture)
@@ -3056,6 +3079,7 @@ class ConversationService:
             and context.resolution is not ResolutionKind.ambiguous
             and not context.candidates
             and not identity_conflict
+            and not missing_subject
         ):
             (
                 social_reason,
@@ -3093,6 +3117,7 @@ class ConversationService:
             sensitive_variant=sensitive_variant,
             abstain_reason=abstain_reason,
             identity_conflict=identity_conflict,
+            missing_subject=missing_subject,
             topic_suggestion_variant=topic_suggestion_variant,
             authorized_positive_topics=authorized_topics,
             selected_positive_topic=selected_topic,
@@ -3155,6 +3180,7 @@ class ConversationService:
         sensitive_evaluation: SensitiveTopicEvaluation | None,
         positive_topics: tuple[str, ...],
         identity_conflict: bool = False,
+        missing_subject: bool = False,
     ) -> Response:
         del positive_topics
         contract = self._build_protected_contract(
@@ -3164,6 +3190,7 @@ class ConversationService:
             history=history,
             style=style,
             identity_conflict=identity_conflict,
+            missing_subject=missing_subject,
         )
         rendered = render_with_fallback(contract)
         response = self._public_response_from_contract(contract, rendered)
